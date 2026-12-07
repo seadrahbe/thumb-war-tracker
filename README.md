@@ -23,13 +23,13 @@ The backend determines where each thumb-tip is and generates a verdict on who is
 
 The states of the thumbs are as follows:
 
-Leading: the higher thumb leads once the height gap passes a margin. It keeps the lead until the gap shrinks below half that margin, so near-ties don't flicker back and forth.
+**Leading**: the higher thumb leads once the height gap passes a margin. It keeps the lead until the gap shrinks below half that margin, so near-ties don't flicker back and forth.
 
-Pinning: when one thumb is hidden and the other is visible, the visible player is pinning, and the 3-second timer starts. When both thumbs are visible, any pin is over and the timer resets.
+**Pinning**: when one thumb is hidden and the other is visible, the visible player is pinning, and the 3-second timer starts. When both thumbs are visible, any pin is over and the timer resets.
 
-Winning: a pin held for 3 seconds wins. All timing uses video timestamps instead of frame counts.
+**Winning**: a pin held for 3 seconds wins. All timing uses video timestamps instead of frame counts.
 
-Missing data: a thumb that disappears briefly keeps its last position for a quarter second. If both thumbs vanish, the state freezes and the timer stops until they come back.
+**Missing data**: a thumb that disappears briefly keeps its last position for a quarter second. If both thumbs vanish, the state freezes and the timer stops until they come back.
 
 ## To start:
 
