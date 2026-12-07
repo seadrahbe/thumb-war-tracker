@@ -100,7 +100,7 @@ function Legend() {
           {text}
         </span>
       ))}
-      <span>▒ Missing (shaded)</span>
+      <span>▒ Missing or covered by a pin (shaded)</span>
     </div>
   );
 }

@@ -5,7 +5,7 @@ const SEED_COLORS = { p1: '#4dd0e1', p2: '#ffb74d' };
 
 /**
  * A transparent SVG laid over a frame, drawing the centroid dot, the seed
- * markers, the pin line and -- when interactive -- the draggable crop
+ * markers, the tip-preview dots, the pin line and -- when interactive -- the draggable crop
  * rectangle.
  *
  * The viewBox is the frame's pixel dimensions, so the coordinates the
@@ -29,6 +29,7 @@ export default function FrameOverlay({
   onRoiChange,
   interactive = false,
   seeds,
+  tips,
   pinLine,
   onSeedPick,
 }) {
@@ -53,11 +54,13 @@ export default function FrameOverlay({
 
   const handlePointerDown = (event) => {
     if (!active) return;
-if (picking) {
-  const p = toImagePoint(event);
-  onSeedPick({ x: Math.min(p.x, width - 1), y: Math.min(p.y, height - 1) });
-  return;
-}
+    if (picking) {
+      // Clamped to the last pixel, since the frame's right and bottom edges
+      // are one past it.
+      const p = toImagePoint(event);
+      onSeedPick({ x: Math.min(p.x, width - 1), y: Math.min(p.y, height - 1) });
+      return;
+    }
     // Capture the pointer so moves keep arriving if the cursor leaves the
     // image mid-drag.
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -147,6 +150,24 @@ if (picking) {
               point={seeds[key]}
               color={SEED_COLORS[key]}
               unit={unit}
+            />
+          )
+      )}
+      {/* Tip preview: a filled dot per thumb the tracker found. A covered
+          (not found) thumb gets no dot. */}
+      {['p1', 'p2'].map(
+        (key) =>
+          tips?.[key]?.found && (
+            <circle
+              key={key}
+              data-testid={`tip-${key}`}
+              cx={tips[key].x}
+              cy={tips[key].y}
+              r={unit * 0.6}
+              fill={SEED_COLORS[key]}
+              stroke="#fff"
+              strokeWidth={2}
+              vectorEffect="non-scaling-stroke"
             />
           )
       )}

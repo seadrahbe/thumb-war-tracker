@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { fetchSampleColor } from '../api.js';
 
 /**
  * The two seed clicks. The first click is P1, the second is P2, and after that
