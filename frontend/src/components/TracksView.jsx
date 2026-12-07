@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Alert, CircularProgress, Stack } from '@mui/material';
-import { fetchTracksCsv } from '../api.js';
 import { parseTracksCsv } from '../utils/parseTracksCsv.js';
 import TrackChart from './TrackChart.jsx';
 import VerdictPanel from './VerdictPanel.jsx';

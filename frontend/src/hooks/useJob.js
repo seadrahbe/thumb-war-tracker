@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { startJob, fetchJobStatus } from '../api.js';
 
 /** How often to ask the server for job status. */
 const POLL_INTERVAL_MS = 1000;
@@ -31,7 +30,10 @@ export function useJob(filename) {
 
   /** Step 4: submit the job with the settings currently on screen. */
   const submit = useCallback(
+    
     async (targetColor, threshold) => {
+      const id = await startJob(filename, targetColor, threshold, options);
+      
       setSubmitting(true);
       setError(null);
       setResultUrl(null);

@@ -4,8 +4,18 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
-  server: {
-    proxy: {
+server: {
+  proxy: {
+    '/api': 'http://localhost:8081',
+    '/thumbnail': 'http://localhost:8081',
+    '/sample': 'http://localhost:8081',
+    '/process': 'http://localhost:8081',
+    '/results': 'http://localhost:8081',
+    // Same path as the page route /preview/:filename: only proxy the fetch()
+    // calls, and let page navigations fall through to the app.
+    '/preview': {
+      target: 'http://localhost:8081',
+      bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
       // NOTE: a proxy key has to start with "/". Vite matches it against the
       // request path, and "/api/videos" does not start with "api", so the
       // key without the slash never matched and the video list 404ed.
@@ -30,4 +40,5 @@ export default defineConfig({
       '/sample': 'http://localhost:8081'
     },
   },
+},
 });

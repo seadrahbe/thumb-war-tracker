@@ -11,18 +11,23 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { thumbnailUrl } from '../api.js';
 import { analyzeFrame } from '../utils/pipeline.js';
+import { parseGameSettings } from '../utils/gameSettings.js';
+import { seedOrder } from '../utils/seedOrder.js';
 import FrameOverlay from '../components/FrameOverlay.jsx';
+import GameSettings from '../components/GameSettings.jsx';
 import JobPanel from '../components/JobPanel.jsx';
 import SeedPanel from '../components/SeedPanel.jsx';
+import TipPreviewPanel from '../components/TipPreviewPanel.jsx';
 import { useJob } from '../hooks/useJob.js';
 import { useSeeds } from '../hooks/useSeeds.js';
+
+const IDLE_PREVIEW = { status: 'idle', tips: null, error: null };
 
 export default function Preview() {
   const { filename } = useParams();
   // Keyed by filename, so switching videos remounts the page and drops seeds,
-  // pin line and job state together, with no setState inside an effect.
+  // settings and job state together, with no setState inside an effect.
   return <PreviewPage key={filename} filename={filename} />;
 }
 
@@ -67,14 +72,58 @@ function PreviewPage({ filename }) {
     next,
     error: seedError,
     pick,
+    swap,
     reset: resetSeeds,
   } = useSeeds(filename);
   const [marking, setMarking] = useState(false);
   const pickingSeeds = marking && next !== null;
+  const order = seedOrder(seeds);
 
-  // Pin line, as a full-frame y. null means "no line". A preview aid for now:
-  // it is not sent to the backend yet.
-  const [pinLine, setPinLine] = useState(null);
+  // Referee settings, as the raw text of the fields. Blank = processor default.
+  const [pinHold, setPinHold] = useState('');
+  const [leadMargin, setLeadMargin] = useState('');
+  const settings = parseGameSettings({ pinHold, leadMargin });
+  const hasSettingsError = Object.keys(settings.errors).length > 0;
+
+  const blockedReason =
+    order === 'swapped'
+      ? 'Swap the seeds first: P1 must be the player on the left.'
+      : hasSettingsError
+        ? 'Fix the game settings above.'
+        : null;
+
+  const jobOptions = {
+    p1Seed: seeds.p1,
+    p2Seed: seeds.p2,
+    pinHold: settings.pinHold,
+    leadMargin: settings.leadMargin,
+  };
+
+  // Tip preview: where the tracker puts each thumb tip on one frame.
+  const [tipPreview, setTipPreview] = useState(IDLE_PREVIEW);
+  const runTipPreview = async () => {
+    setTipPreview({ status: 'loading', tips: null, error: null });
+    try {
+      const tips = await fetchPreview(filename, seeds.p1, seeds.p2);
+      setTipPreview({ status: 'done', tips, error: null });
+    } catch (e) {
+      setTipPreview({ status: 'error', tips: null, error: e.message });
+    }
+  };
+  // The dots are drawn on the thumbnail, so only when the preview is of that
+  // same (first) frame.
+  const tipsOnFrame =
+    tipPreview.status === 'done' && tipPreview.tips.frame === 0 ? tipPreview.tips : undefined;
+
+  const handleReset = () => {
+    resetSeeds();
+    setMarking(false);
+    setTipPreview(IDLE_PREVIEW);
+  };
+  const handleSwap = () => {
+    swap();
+    setTipPreview(IDLE_PREVIEW);
+  };
 
   // Load the thumbnail and capture its pixels.
   useEffect(() => {
@@ -166,7 +215,7 @@ function PreviewPage({ filename }) {
                 onRoiChange={setRoi}
                 interactive
                 seeds={seeds}
-                pinLine={pinLine}
+                tips={tipsOnFrame}
                 onSeedPick={pickingSeeds ? pick : undefined}
               />
             </Box>
@@ -197,7 +246,6 @@ function PreviewPage({ filename }) {
                 height={dims.height}
                 centroid={largest?.centroid}
                 seeds={seeds}
-                pinLine={pinLine}
               />
             </Box>
           </Box>
@@ -237,52 +285,23 @@ function PreviewPage({ filename }) {
             colors={colors}
             next={next}
             error={seedError}
+            order={order}
             marking={marking}
             onStartMarking={() => setMarking(true)}
-            onReset={() => {
-              resetSeeds();
-              setMarking(false);
-            }}
+            onSwap={handleSwap}
+            onReset={handleReset}
             onUseColor={setColor}
           />
 
-          <Stack spacing={1} sx={{ maxWidth: 480 }} data-testid="pin-line-controls">
-            <Typography id="pin-line-label">
-              Pin line: {pinLine == null ? 'off' : `y = ${pinLine}`}
-            </Typography>
-            {pinLine == null ? (
-              <Button
-                size="small"
-                sx={{ alignSelf: 'flex-start' }}
-                onClick={() => setPinLine(Math.round(dims.height * 0.7))}
-                data-testid="show-pin-line"
-              >
-                Show pin line
-              </Button>
-            ) : (
-              <>
-                <Slider
-                  aria-labelledby="pin-line-label"
-                  min={0}
-                  max={dims.height}
-                  value={pinLine}
-                  onChange={(_, v) => setPinLine(v)}
-                />
-                <Button
-                  size="small"
-                  sx={{ alignSelf: 'flex-start' }}
-                  onClick={() => setPinLine(null)}
-                >
-                  Remove pin line
-                </Button>
-              </>
-            )}
-            <Typography variant="caption" color="text.secondary">
-              A pin can only be declared when both tips are below this line
-              (larger y). It is a preview aid for now: it is not sent to the
-              backend yet.
-            </Typography>
-          </Stack>
+          <TipPreviewPanel ready={order === 'ok'} state={tipPreview} onRun={runTipPreview} />
+
+          <GameSettings
+            pinHold={pinHold}
+            leadMargin={leadMargin}
+            errors={settings.errors}
+            onPinHold={setPinHold}
+            onLeadMargin={setLeadMargin}
+          />
 
           <Paper variant="outlined" sx={{ p: 2.5 }}>
             <Typography variant="h6" gutterBottom>
@@ -357,11 +376,13 @@ function PreviewPage({ filename }) {
         {...job}
         onSubmit={job.submit}
         onReset={job.reset}
-        disabled={status !== 'ready'}
+        disabled={status !== 'ready' || Boolean(blockedReason)}
+        blockedReason={blockedReason}
         targetColor={color}
         threshold={threshold}
         roi={roi}
-        pinLine={pinLine}
+        thumbWar={order !== 'incomplete'}
+        options={jobOptions}
       />
     </Stack>
   );

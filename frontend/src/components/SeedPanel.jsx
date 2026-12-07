@@ -4,17 +4,19 @@ import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
  * Instructions and readout for the two seed clicks. The clicking itself
  * happens on FrameOverlay; this only shows where the picker stands.
  *
- * Picking is opt-in: the overlay stays in crop-drag mode until the user
- * presses "Mark players", so the default behavior of the preview page is
- * unchanged.
+ * The seeds are each player's HAND (the middle of the back of the hand or
+ * fist), not the thumb, and P1 is always the player on the left. Picking is
+ * opt-in: the overlay stays in crop-drag mode until "Mark players" is pressed.
  */
 export default function SeedPanel({
   seeds,
   colors,
   next,
   error,
+  order,
   marking,
   onStartMarking,
+  onSwap,
   onReset,
   onUseColor,
 }) {
@@ -27,8 +29,10 @@ export default function SeedPanel({
         {!next
           ? 'Both players are marked. Reset to pick again.'
           : marking
-            ? `Click on ${next.toUpperCase()}'s thumb or hand in the original frame.`
-            : 'Press "Mark players", then click each player in the original frame.'}
+            ? `Click the middle of ${next.toUpperCase()}'s hand (the player on the ${
+                next === 'p1' ? 'left' : 'right'
+              }).`
+            : 'Press "Mark players", then click the middle of each player\'s hand (the back of the hand or fist, not the thumb). P1 is the player on the left.'}
       </Typography>
 
       <Stack spacing={1}>
@@ -79,6 +83,22 @@ export default function SeedPanel({
           </Stack>
         ))}
       </Stack>
+
+      {order === 'swapped' && (
+        <Alert
+          severity="warning"
+          sx={{ mt: 1.5 }}
+          data-testid="seed-order-warning"
+          action={
+            <Button color="inherit" size="small" onClick={onSwap} data-testid="swap-seeds">
+              Swap
+            </Button>
+          }
+        >
+          P1 should be the player on the left. The tracker grows P1 from the left edge, so
+          swapped seeds give bad tracks.
+        </Alert>
+      )}
 
       {error && (
         <Alert severity="warning" sx={{ mt: 1.5 }}>
