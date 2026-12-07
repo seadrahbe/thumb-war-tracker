@@ -1,9 +1,9 @@
-# Centroid Finder — Frontend
+# Thumb War Tracker — Frontend
 
-A React frontend for the [centroid-finder](https://github.com/Jaronie/centroid-finder)
-salamander-detection backend. Browse the available videos, tune the detector
-against a real frame until the dot lands on the salamander, then hand those
-settings to the backend to process the whole clip into a CSV.
+A React frontend for the Thumb War Tracker backend. Browse the available
+videos, click each player's hand on the first frame, check where the tracker
+puts the thumb tips, then process the whole clip into a CSV of tip positions
+and the referee's verdict, shown as a chart.
 
 ![Live tuning](docs/live-tuning.png)
 
