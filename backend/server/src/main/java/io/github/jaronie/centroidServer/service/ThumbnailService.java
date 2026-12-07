@@ -6,6 +6,7 @@ import java.nio.file.StandardCopyOption;
 
 import io.github.jaronie.centroidServer.exception.ApiException;
 import io.github.jaronie.centroidServer.config.AppProperties;
+import io.github.jaronie.centroidServer.storage.ResolvedVideo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -16,33 +17,22 @@ import java.util.concurrent.TimeUnit;
 public class ThumbnailService {
 
     private final AppProperties props;
-    private final VideoLibraryService videoLibrary;
     private static final Logger log = LoggerFactory.getLogger(ThumbnailService.class);
     private static final String ERROR = "Error generating thumbnail";
     private static final long FFMPEG_TIMEOUT_SECONDS = 30;
 
-
-    public ThumbnailService(AppProperties props, VideoLibraryService videoLibrary) {
+    public ThumbnailService(AppProperties props) {
         this.props = props;
-        this.videoLibrary = videoLibrary;
     }
 
-    public byte[] thumbnailFor(String filename) {
-        boolean known;
-        try {
-            known = videoLibrary.isKnownVideo(filename);
-        } catch (ApiException e) {
-            log.error("Could not list videos while checking {}", filename, e);
-            throw ApiException.serverError(ERROR, e);
-        }
-        if (!known){
-            log.warn("Thumbnail requested for unknown video: {}", filename);
-            throw ApiException.serverError(ERROR);
-        }
+    /**
+     * The video's first frame as JPEG bytes, cached beside it: in the shared
+     * cache for a sample video, in the session's folder for an upload. The
+     * caller has resolved the name, so the file is known to exist.
+     */
+    public byte[] thumbnailFor(ResolvedVideo video) {
+        Path cached = video.thumbnailFile();
 
-        Path cached = props.thumbnailFile(filename);
-
-        // Storing cache
         try {
             if (Files.isRegularFile(cached) && Files.size(cached) > 0) {
                 return Files.readAllBytes(cached);
@@ -52,10 +42,10 @@ public class ThumbnailService {
             Files.createDirectories(cached.getParent());
             Path temp = Files.createTempFile(cached.getParent(), "thumb-", ".tmp");
             try {
-                runFfmpeg(props.videosDir().resolve(filename), temp);
+                runFfmpeg(video.file(), temp);
 
                 if (Files.size(temp) == 0) {
-                    log.warn("ffmpeg produced an empty thumbnail for {}", filename);
+                    log.warn("ffmpeg produced an empty thumbnail for {}", video.filename());
                     throw ApiException.serverError(ERROR);
                 }
                 Files.move(temp, cached, StandardCopyOption.ATOMIC_MOVE);
@@ -64,7 +54,7 @@ public class ThumbnailService {
             }
             return Files.readAllBytes(cached);
         } catch (IOException e) {
-            log.error("Thumbnail generation failed for {}", filename, e);
+            log.error("Thumbnail generation failed for {}", video.filename(), e);
             throw ApiException.serverError(ERROR, e);
         }
     }

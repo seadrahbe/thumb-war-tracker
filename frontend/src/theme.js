@@ -2,7 +2,7 @@ import { createTheme } from '@mui/material';
 
 /**
  * The app's look: dark, warm, restrained. Amber is the one accent; cyan and
- * orange stay reserved for P1 and P2 (see FrameOverlay and TrackChart), so
+ * orange stay reserved for P1 and P2 (see FrameOverlay and VerdictReplay), so
  * they are not used as UI colors here.
  *
  * Fonts come from Google Fonts in index.html, with system fallbacks:

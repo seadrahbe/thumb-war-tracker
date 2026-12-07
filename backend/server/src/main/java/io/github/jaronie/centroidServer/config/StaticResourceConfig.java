@@ -10,12 +10,15 @@ import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * Serves two real directories over HTTP. This is the direct counterpart of
+ * Serves the shared sample videos over HTTP. Results are not served here:
+ * they belong to one session, so ResultsController serves them after
+ * checking the session.
+ *
+ * <p>Originally served two real directories over HTTP. This is the direct counterpart of
  * express.static():
  *
  * <pre>
  *   app.use('/videos',  express.static(videosDir));
- *   app.use('/results', express.static(resultsDir));
  * </pre>
  *
  * <p>Implementing WebMvcConfigurer is how you adjust Spring MVC's defaults
@@ -36,9 +39,6 @@ public class StaticResourceConfig implements WebMvcConfigurer {
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         registry.addResourceHandler("/videos/**")
                 .addResourceLocations(location(props.videosDir()));
-
-        registry.addResourceHandler("/results/**")
-                .addResourceLocations(location(props.resultsDir()));
     }
 
     /**

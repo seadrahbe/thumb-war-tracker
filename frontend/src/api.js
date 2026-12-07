@@ -36,27 +36,6 @@ function mockThumbnail() {
   return mockCanvas().toDataURL('image/jpeg');
 }
 
-/**
- * The color of one pixel of a video's first frame, as bare RRGGBB (no "#").
- * x and y are full-frame pixels. Backs the seed picker's color readout.
- */
-export async function fetchSampleColor(filename, x, y) {
-  if (USE_MOCKS) {
-    await delay(150);
-    const [r, g, b] = mockCanvas().getContext('2d').getImageData(x, y, 1, 1).data;
-    return [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase();
-  }
-  const params = new URLSearchParams({ x: String(x), y: String(y) });
-  const res = await fetch(`/sample/${encodeURIComponent(filename)}?${params}`);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error ?? `Request failed (${res.status})`);
-  }
-  const body = await res.json();
-  return body.color;
-}
-
-
 export async function fetchVideos() {
   if (USE_MOCKS) {
     await delay(400);
@@ -68,6 +47,14 @@ export async function fetchVideos() {
     throw new Error(body.error ?? `Request failed (${res.status})`);
   }
   return res.json();
+}
+
+/**
+ * Where the player streams the video from, or null in mock mode (there is no
+ * real file to play). The server answers Range requests, so seeking works.
+ */
+export function videoUrl(filename) {
+  return USE_MOCKS ? null : `/api/media/${encodeURIComponent(filename)}`;
 }
 
 export function thumbnailUrl(filename) {
@@ -92,19 +79,20 @@ const mockJobs = new Map();
 const MOCK_JOB_MS = 4000;
 
 /**
- * Starts a processing job and returns its id.
+ * Starts a thumb-war processing job and returns its id.
  *
- * options: {p1Seed, p2Seed, pinHold, leadMargin}. With both seeds this is a
- * thumb-war run; without them only targetColor and threshold are sent.
+ * options: {p1Seed, p2Seed, pinHold, leadMargin}; both seeds are required.
+ * pinHold and leadMargin are sent only when set, so the processor's defaults
+ * apply otherwise.
  *
- * targetColor must be BARE six-digit hex with NO leading "#". The server
- * rejects a "#" with a 400, because the processor calls
- * Integer.parseInt(hex, 16) on it. <input type="color"> always produces
- * "#rrggbb", so the "#" is stripped here where no caller can forget.
+ * The server still requires a targetColor and threshold on every job, from the
+ * older single-color detector. The thumb-war tracker ignores both, so fixed
+ * placeholder values are sent.
  */
-export async function startJob(filename, targetColor, threshold, options = {}) {
-  const hex = String(targetColor).replace(/^#/, '');
-  const value = Math.trunc(threshold);
+const UNUSED_TARGET_COLOR = '000000';
+const UNUSED_THRESHOLD = '0';
+
+export async function startJob(filename, options = {}) {
 
   if (USE_MOCKS) {
     await delay(300);
@@ -113,17 +101,17 @@ export async function startJob(filename, targetColor, threshold, options = {}) {
     return jobId;
   }
 
-  const params = new URLSearchParams({ targetColor: hex, threshold: String(value) });
-
-  // Thumb-war runs need both seeds. Without them this is the single-target
-  // job, exactly as before, so nothing else is sent.
   const { p1Seed, p2Seed, pinHold, leadMargin } = options;
-  if (p1Seed && p2Seed) {
-    params.set('p1Seed', `${p1Seed.x},${p1Seed.y}`);
-    params.set('p2Seed', `${p2Seed.x},${p2Seed.y}`);
-    if (pinHold != null) params.set('pinHold', String(pinHold));
-    if (leadMargin != null) params.set('leadMargin', String(leadMargin));
-  }
+  if (!p1Seed || !p2Seed) throw new Error('Mark both players first.');
+
+  const params = new URLSearchParams({
+    targetColor: UNUSED_TARGET_COLOR,
+    threshold: UNUSED_THRESHOLD,
+    p1Seed: `${p1Seed.x},${p1Seed.y}`,
+    p2Seed: `${p2Seed.x},${p2Seed.y}`,
+  });
+  if (pinHold != null) params.set('pinHold', String(pinHold));
+  if (leadMargin != null) params.set('leadMargin', String(leadMargin));
 
   const res = await fetch(`/process/${encodeURIComponent(filename)}?${params}`, {
     method: 'POST',

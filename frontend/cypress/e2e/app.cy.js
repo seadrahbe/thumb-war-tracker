@@ -11,34 +11,6 @@
 
 const VIDEOS = ['testclip.mp4', 'salamander2.mov'];
 
-/**
- * Sets a React-controlled input's value the way a user would.
- *
- * Calling .invoke('val', x) is not enough: React patches the value setter on
- * HTMLInputElement to track changes, so assigning through jQuery updates the
- * DOM but leaves React's internal value unchanged and onChange never fires.
- * Going through the prototype's native setter and then dispatching bubbling
- * input/change events is what React actually listens for.
- *
- * MUI's <Slider> renders a real <input type="range"> inside its root element
- * and drives its own state from that input's events, so the same approach
- * works for it -- the selector just has to reach the inner input.
- */
-function setReactInput(selector, value) {
-  cy.get(selector).then(($el) => {
-    const el = $el[0];
-    const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      'value'
-    ).set;
-    setter.call(el, value);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-}
-
-const slider = '[data-testid=threshold-slider] input[type=range]';
-const colorPicker = '[data-testid=color-picker]';
 
 /** Stubs the endpoints every page needs. */
 function stubCommon() {
@@ -93,87 +65,110 @@ describe('All videos (/videos)', () => {
   });
 });
 
-describe('Video Preview (/preview/:filename)', () => {
+/** Clicks the two hands, left player first, at points given as fractions of the frame. */
+function markPlayers() {
+  cy.get('[data-testid=mark-players]').click();
+  cy.get('[data-testid=seed-surface]').then(($svg) => {
+    const r = $svg[0].getBoundingClientRect();
+    cy.wrap($svg).click(r.width * 0.3, r.height * 0.5);
+  });
+  cy.get('[data-testid=seed-surface]').then(($svg) => {
+    const r = $svg[0].getBoundingClientRect();
+    cy.wrap($svg).click(r.width * 0.75, r.height * 0.5);
+  });
+}
+
+/**
+ * Serves the real 3-second sample clip for the player. The ",null" suffix
+ * makes Cypress send the fixture as raw bytes; without it, or with a byte
+ * array as the body, the video arrives corrupted.
+ */
+function stubMedia() {
+  cy.intercept('GET', '/api/media/testclip.mp4', {
+    statusCode: 200,
+    headers: { 'content-type': 'video/mp4' },
+    fixture: 'testclip.mp4,null',
+  }).as('media');
+}
+
+describe('Video page (/preview/:filename)', () => {
   beforeEach(() => {
     stubCommon();
     cy.visit('/preview/testclip.mp4');
     cy.wait('@thumbnail');
   });
 
-  it('shows the original frame beside a binarized version', () => {
+  it('shows the first frame, with no color detector', () => {
     cy.get('img[alt*="First frame"]').should('be.visible');
-    cy.get('[data-testid=binarized-canvas]')
-      .should('be.visible')
-      // The canvas is sized from the real frame, so this proves the pixels
-      // were decoded rather than the element merely existing.
-      .and(($c) => {
-        expect($c[0].width).to.eq(320);
-        expect($c[0].height).to.eq(240);
-      });
+    cy.get('[data-testid=color-picker]').should('not.exist');
+    cy.get('[data-testid=threshold-slider]').should('not.exist');
+    cy.get('[data-testid=binarized-canvas]').should('not.exist');
+    cy.contains('Use as target color').should('not.exist');
   });
 
-  it('recomputes the centroid live as the threshold changes', () => {
-    // At threshold 0 nothing can match: the comparison is strictly less-than.
-    setReactInput(slider, 0);
-    cy.get('[data-testid=centroid]').should('contain', 'no match');
-
-    // Wide open: everything matches, so one group covers the whole frame and
-    // the centroid sits at its middle.
-    setReactInput(slider, 442);
-    cy.get('[data-testid=centroid]').should('contain', '(159, 119)');
-    cy.get('[data-testid=stats]').should('contain', '76800 px');
+  it('ignores clicks on the frame until "Mark players", then takes two', () => {
+    cy.get('[data-testid=seed-surface]').should('not.exist');
+    markPlayers();
+    cy.get('[data-testid=seed-p1]').should('exist');
+    cy.get('[data-testid=seed-p2]').should('exist');
+    cy.get('[data-testid=seed-surface]').should('not.exist');
   });
 
-  it('updates the preview when the target color changes', () => {
-    setReactInput(slider, 120);
+  it('plays the video, streamed from the server', () => {
+    stubMedia();
 
-    // Near-black target: the dark frame matches.
-    setReactInput(colorPicker, '#1a1a1a');
-    cy.get('[data-testid=centroid]').should('contain', '(159, 119)');
-
-    // A saturated color nothing in the frame is near: no match.
-    setReactInput(colorPicker, '#ff00ff');
-    cy.get('[data-testid=centroid]').should('contain', 'no match');
-  });
-
-  it('restricts the search to a dragged crop region and clears it again', () => {
-    setReactInput(slider, 442);
-    cy.get('[data-testid=stats]').should('contain', '76800 px');
-
-    // Drag a rectangle over the top-left quarter of the frame.
-    cy.get('[data-testid=crop-surface]').then(($svg) => {
-      const r = $svg[0].getBoundingClientRect();
-      cy.get('[data-testid=crop-surface]')
-        .trigger('pointerdown', { clientX: r.left + 5, clientY: r.top + 5, pointerId: 1 })
-        .trigger('pointermove', {
-          clientX: r.left + r.width / 2,
-          clientY: r.top + r.height / 2,
-          pointerId: 1,
-        })
-        .trigger('pointerup', {
-          clientX: r.left + r.width / 2,
-          clientY: r.top + r.height / 2,
-          pointerId: 1,
-        });
+    cy.get('[data-testid=video-player]').should('not.exist');
+    cy.get('[data-testid=view-video]').click();
+    cy.get('[data-testid=video-player]')
+      .should('have.attr', 'src', '/api/media/testclip.mp4')
+      .and('have.attr', 'controls');
+    cy.wait('@media');
+    // The browser read the file's header: it knows how long the clip is.
+    cy.get('[data-testid=video-player]').should(($v) => {
+      expect($v[0].duration).to.be.closeTo(3, 0.5);
     });
+  });
 
-    // The region is reported, and the group is now smaller than the full frame.
-    cy.contains('Search region:').should('be.visible');
-    cy.get('[data-testid=stats]').should('not.contain', '76800 px');
+  it('says so when the browser cannot play the video', () => {
+    cy.intercept('GET', '/api/media/testclip.mp4', { statusCode: 404, body: { error: 'Video not found' } });
+    cy.get('[data-testid=view-video]').click();
+    cy.get('[data-testid=video-unplayable]').should('contain', 'can’t play this video');
+  });
 
-    cy.get('[data-testid=clear-roi]').click();
-    cy.get('[data-testid=stats]').should('contain', '76800 px');
+  it('switches back to the frame when marking players', () => {
+    stubMedia();
+    cy.get('[data-testid=view-video]').click();
+    cy.get('[data-testid=mark-players]').click();
+    cy.get('[data-testid=video-player]').should('not.exist');
+    cy.get('[data-testid=seed-surface]').should('exist');
+  });
+
+  it('never asks the server for the color under a click', () => {
+    cy.intercept('GET', '/sample/*', () => {
+      throw new Error('the page should not sample colors');
+    });
+    markPlayers();
+    cy.get('[data-testid=seed-row-p1]').should('not.contain', 'not set');
   });
 });
 
 describe('Job submission and tracking', () => {
   beforeEach(stubCommon);
 
-  it('submits the settings, polls the status, and links the finished CSV', () => {
+  it('needs both players marked before it will process', () => {
+    cy.visit('/preview/testclip.mp4');
+    cy.wait('@thumbnail');
+    cy.get('[data-testid=process-button]').should('be.disabled');
+    cy.get('[data-testid=blocked-reason]').should('contain', 'Mark both players');
+  });
+
+  it('submits the seeds, polls the status, and links the finished CSV', () => {
     cy.intercept('POST', '/process/testclip.mp4*', (req) => {
-      // The API requires BARE hex: a leading "#" is a 400.
-      expect(req.query.targetColor).to.match(/^[0-9a-fA-F]{6}$/);
-      expect(req.query.threshold).to.eq('150');
+      expect(req.query.p1Seed).to.match(/^\d+,\d+$/);
+      expect(req.query.p2Seed).to.match(/^\d+,\d+$/);
+      // The server still requires these; the tracker ignores them.
+      expect(req.query.targetColor).to.eq('000000');
+      expect(req.query.threshold).to.eq('0');
       req.reply({ statusCode: 202, body: { jobId: 'job-123' } });
     }).as('submit');
 
@@ -193,9 +188,7 @@ describe('Job submission and tracking', () => {
 
     cy.visit('/preview/testclip.mp4');
     cy.wait('@thumbnail');
-
-    setReactInput(slider, 150);
-
+    markPlayers();
     cy.get('[data-testid=process-button]').click();
     cy.wait('@submit');
 
@@ -204,11 +197,7 @@ describe('Job submission and tracking', () => {
 
     cy.wait('@status');
     cy.get('[data-testid=job-status]', { timeout: 10000 }).should('contain', 'done');
-    cy.get('[data-testid=csv-link]').should(
-      'have.attr',
-      'href',
-      '/api/results/testclip.mp4.csv'
-    );
+    cy.get('[data-testid=csv-link]').should('have.attr', 'href', '/api/results/testclip.mp4.csv');
   });
 
   it('shows the error the server reports for a failed job', () => {
@@ -223,6 +212,7 @@ describe('Job submission and tracking', () => {
 
     cy.visit('/preview/testclip.mp4');
     cy.wait('@thumbnail');
+    markPlayers();
     cy.get('[data-testid=process-button]').click();
 
     cy.get('[data-testid=job-error]', { timeout: 10000 }).should(
@@ -234,25 +224,15 @@ describe('Job submission and tracking', () => {
   it('surfaces a 400 from the server when submission is rejected', () => {
     cy.intercept('POST', '/process/testclip.mp4*', {
       statusCode: 400,
-      body: { error: 'Missing targetColor or threshold query parameter.' },
+      body: { error: 'Unknown video: testclip.mp4' },
     }).as('submit');
 
     cy.visit('/preview/testclip.mp4');
     cy.wait('@thumbnail');
+    markPlayers();
     cy.get('[data-testid=process-button]').click();
     cy.wait('@submit');
 
-    cy.get('[data-testid=job-error]').should('contain', 'Missing targetColor');
+    cy.get('[data-testid=job-error]').should('contain', 'Unknown video');
   });
-
-  it('places two seeds after "Mark players", then hands the surface back to cropping', () => {
-  cy.visit('/preview/demo.mov');
-  cy.get('[data-testid=crop-surface]').should('exist');        // default is cropping
-  cy.get('[data-testid=mark-players]').click();
-  cy.get('[data-testid=seed-surface]').click(100, 100);
-  cy.get('[data-testid=seed-p1]').should('exist');
-  cy.get('[data-testid=seed-surface]').click(300, 100);
-  cy.get('[data-testid=seed-p2]').should('exist');
-  cy.get('[data-testid=crop-surface]').should('exist');
-});
 });

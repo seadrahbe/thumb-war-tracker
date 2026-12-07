@@ -2,12 +2,16 @@ package io.github.jaronie.centroidServer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -74,9 +78,18 @@ class ApiSmokeTest {
      */
     private static final Path SANDBOX = createSandbox();
 
-    private static final HttpClient HTTP = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    /**
+     * One browser: it keeps the session cookie, as a browser does, so every
+     * request below belongs to the same session.
+     */
+    private static final HttpClient HTTP = browser();
+
+    private static HttpClient browser() {
+        return HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
+                .build();
+    }
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -99,7 +112,7 @@ class ApiSmokeTest {
     @DynamicPropertySource
     static void sandboxProperties(DynamicPropertyRegistry registry) {
         registry.add("app.videos-dir", () -> SANDBOX.resolve("videos"));
-        registry.add("app.results-dir", () -> SANDBOX.resolve("results"));
+        registry.add("app.sessions-dir", () -> SANDBOX.resolve("sessions"));
         registry.add("app.thumbnail-cache-dir", () -> SANDBOX.resolve("thumbnails"));
         registry.add("app.logs-dir", () -> SANDBOX.resolve("logs"));
         // An absent jar still yields a valid context -- the path is only read
@@ -140,7 +153,7 @@ class ApiSmokeTest {
         assertThat(finished.get("error")).isNull();
 
         String resultUrl = (String) finished.get("result");
-        assertThat(resultUrl).isEqualTo("/results/" + CLIP + ".csv");
+        assertThat(resultUrl).isEqualTo("/api/results/" + CLIP + ".csv");
 
         // 3. The reported URL must actually serve the CSV. A correct-looking
         // status pointing at a 404 is the exact failure this catches.
@@ -209,9 +222,12 @@ class ApiSmokeTest {
                 .isEqualTo(400);
 
         // Nothing above was a valid job, so nothing may have been written.
-        Path results = SANDBOX.resolve("results");
-        if (Files.isDirectory(results)) {
-            assertThat(results.resolve("ghost.mp4.csv")).doesNotExist();
+        Path sessions = SANDBOX.resolve("sessions");
+        if (Files.isDirectory(sessions)) {
+            try (var files = Files.walk(sessions)) {
+                assertThat(files.map(f -> f.getFileName().toString()))
+                        .doesNotContain("ghost.mp4.csv");
+            }
         }
     }
 
@@ -223,8 +239,72 @@ class ApiSmokeTest {
     }
 
     // -----------------------------------------------------------------------
+    // Session uploads: private to the browser that sent them.
+    // -----------------------------------------------------------------------
+
+    @Test
+    @DisplayName("upload -> list -> process -> CSV in one session; another browser sees none of it")
+    void uploadsArePrivateToTheSession() throws Exception {
+        HttpClient mine = browser();
+        HttpClient theirs = browser();
+        byte[] clip = Files.readAllBytes(TestEnv.copyTestClip(SANDBOX.resolve("upload-source.mp4")));
+
+        // 1. Upload. It is saved under the session, not in the shared library.
+        HttpResponse<String> uploaded = upload(mine, "my clip.mp4", clip);
+        assertThat(uploaded.statusCode()).isEqualTo(201);
+        String name = (String) parse(uploaded).get("filename");
+        assertThat(name).isEqualTo("my_clip.mp4");
+        assertThat(JSON.readValue(get(mine, "/api/videos").body(), String[].class))
+                .as("an upload never joins the shared library")
+                .doesNotContain(name);
+        assertThat(get(mine, "/api/uploads").body()).contains(name);
+
+        // 2. Process it, and read the CSV back in the same session.
+        HttpResponse<String> accepted =
+                post(mine, "/process/" + name + "?targetColor=FF0000&threshold=100");
+        assertThat(accepted.statusCode()).isEqualTo(202);
+        Map<String, Object> finished = awaitTerminalStatus(mine, (String) parse(accepted).get("jobId"));
+        assertThat(finished.get("status")).as("%s", finished).isEqualTo("done");
+        String resultUrl = (String) finished.get("result");
+        assertThat(get(mine, resultUrl).statusCode()).isEqualTo(200);
+
+        // 3. Another browser cannot list, use, or read any of it.
+        assertThat(get(theirs, "/api/uploads").body()).isEqualTo("[]");
+        assertThat(post(theirs, "/process/" + name + "?targetColor=FF0000&threshold=100").statusCode())
+                .isEqualTo(400);
+        assertThat(get(theirs, resultUrl).statusCode()).isEqualTo(404);
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers.
     // -----------------------------------------------------------------------
+
+    private HttpResponse<String> get(HttpClient client, String path) throws Exception {
+        return client.send(HttpRequest.newBuilder(uri(path)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> post(HttpClient client, String path) throws Exception {
+        return client.send(
+                HttpRequest.newBuilder(uri(path)).POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** A multipart/form-data POST with one "file" field, as the upload page sends. */
+    private HttpResponse<String> upload(HttpClient client, String filename, byte[] bytes) throws Exception {
+        String boundary = "----smoke" + System.nanoTime();
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(("--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\n"
+                + "Content-Type: video/mp4\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        body.write(bytes);
+        body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        return client.send(HttpRequest.newBuilder(uri("/api/uploads"))
+                        .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
 
     private URI uri(String path) {
         return URI.create("http://localhost:" + port + path);
@@ -256,11 +336,15 @@ class ApiSmokeTest {
      * forever is precisely the bug JobRunner's try/catch exists to prevent.
      */
     private Map<String, Object> awaitTerminalStatus(String jobId) throws Exception {
+        return awaitTerminalStatus(HTTP, jobId);
+    }
+
+    private Map<String, Object> awaitTerminalStatus(HttpClient client, String jobId) throws Exception {
         Instant deadline = Instant.now().plus(JOB_TIMEOUT);
         Map<String, Object> body = null;
 
         while (Instant.now().isBefore(deadline)) {
-            HttpResponse<String> response = get("/process/" + jobId + "/status");
+            HttpResponse<String> response = get(client, "/process/" + jobId + "/status");
 
             assertThat(response.statusCode())
                     .as("a job we just started must be findable")

@@ -56,7 +56,7 @@ class CentroidServerApplicationTests {
         // the first use. This test makes that impossible to ship again.
         assertThat(props.videosDir()).isNotNull();
         assertThat(props.jarPath()).isNotNull().isNotBlank();
-        assertThat(props.resultsDir()).isNotNull();
+        assertThat(props.sessionsDir()).isNotNull();
         assertThat(props.thumbnailCacheDir()).isNotNull();
         assertThat(props.logsDir()).isNotNull();
         assertThat(props.ffmpegPath()).isNotNull().isNotBlank();
@@ -101,24 +101,17 @@ class CentroidServerApplicationTests {
     }
 
     @Test
-    @DisplayName("/results/** serves real files from the results directory")
-    void resultsAreServedStatically() throws Exception {
-        // Without this handler the job status endpoint reports a result URL
-        // that 404s -- correct JSON pointing at nothing.
-        Path probe = props.resultsDir().resolve("static-probe.csv");
-        Files.createDirectories(probe.getParent());
-        Files.writeString(probe, "0.000,1,2\n");
-        try {
-            mvc.perform(get("/results/static-probe.csv")).andExpect(status().isOk());
-        } finally {
-            Files.deleteIfExists(probe);
-        }
+    @DisplayName("results are not served statically: they belong to one session")
+    void resultsAreNotStatic() throws Exception {
+        // A finished job's CSV is served by GET /api/results/{name}, which
+        // checks the session. A static /results/** handler would hand any
+        // session's results to anyone who guessed the name.
+        mvc.perform(get("/results/anything.csv")).andExpect(status().isNotFound());
     }
 
     @Test
     @DisplayName("a missing static file is 404, in our error shape")
     void missingStaticFileIs404() throws Exception {
-        mvc.perform(get("/results/definitely-absent.csv")).andExpect(status().isNotFound());
         mvc.perform(get("/videos/definitely-absent.mp4")).andExpect(status().isNotFound());
     }
 

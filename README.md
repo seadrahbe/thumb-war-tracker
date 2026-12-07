@@ -17,7 +17,7 @@ The backend determines where each thumb-tip is and generates a verdict on who is
 
 3.) Finding Thumbs - The thumb tip is found by the highest point of that player's region. The search stays near where the thumb tip was noticed in the prior frame to avoid jumping far away.
 
-4.) Detecting a Pin - The tracker determines how high each thumb stands above the hand. When it drops below 70% of this height, it counts as "down". It is a pin when the other player's hand is on top of it. When both thumgs are down, the lower one is considered "pinned". Over a 3-second window, a winning thumb must be on top for over 70% of that time, and who is on top is decided in the last half-second. 
+4.) Detecting a Pin - The tracker determines how high each thumb stands above the hand. When it drops below 70% of this height, it counts as "down". It is a pin when the other player's hand is on top of it. When both thumbs are down, the lower one is considered "pinned". Who is on top is decided in the last half-second, and the other player must be on top for 70% of that window to take over. After 3 seconds the player on top wins.
 
 ## Thumb States
 

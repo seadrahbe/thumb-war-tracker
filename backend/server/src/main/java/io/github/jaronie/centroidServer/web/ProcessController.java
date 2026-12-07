@@ -17,7 +17,9 @@ import io.github.jaronie.centroidServer.exception.ApiException;
 import io.github.jaronie.centroidServer.model.Job;
 import io.github.jaronie.centroidServer.service.JobRunner;
 import io.github.jaronie.centroidServer.service.JobService;
-import io.github.jaronie.centroidServer.service.VideoLibraryService;
+import io.github.jaronie.centroidServer.storage.ResolvedVideo;
+import io.github.jaronie.centroidServer.storage.SessionStorage;
+import jakarta.servlet.http.HttpSession;
 import io.github.jaronie.centroidServer.web.dto.JobIdResponse;
 import io.github.jaronie.centroidServer.web.dto.JobStatusResponse;
 
@@ -35,12 +37,12 @@ public class ProcessController {
      */
     private static final Pattern HEX_COLOR = Pattern.compile("^[0-9a-fA-F]{6}$");
 
-    private final VideoLibraryService library;
+    private final SessionStorage storage;
     private final JobService jobs;
     private final JobRunner runner;
 
-    public ProcessController(VideoLibraryService library, JobService jobs, JobRunner runner) {
-        this.library = library;
+    public ProcessController(SessionStorage storage, JobService jobs, JobRunner runner) {
+        this.storage = storage;
         this.jobs = jobs;
         this.runner = runner;
     }
@@ -66,7 +68,8 @@ public class ProcessController {
             @PathVariable String filename,
             @RequestParam(required = false) String targetColor,
             @RequestParam(required = false) String threshold,
-            @RequestParam Map<String, String> query) {
+            @RequestParam Map<String, String> query,
+            HttpSession session) {
 
         if (isBlank(targetColor) || isBlank(threshold)) {
             throw ApiException.badRequest("Missing targetColor or threshold query parameter.");
@@ -87,20 +90,23 @@ public class ProcessController {
 
         JobRunner.ThumbWarParams thumbWar = ThumbWarQuery.parse(query);
 
-        if (!library.isKnownVideo(filename)) {
-            throw ApiException.badRequest("Unknown video: " + filename);
-        }
+        ResolvedVideo video = storage.require(session, filename);
 
         // Only now, with every user error ruled out, does the job become real.
         Job job = jobs.create();
 
+        // The job holds the session's folder until it finishes (JobRunner
+        // releases it), so a session that ends mid-job keeps its files until
+        // the job is done with them.
+        storage.acquire(video.spaceId());
         try {
             if (thumbWar == null) {
-                runner.run(job.id(), filename, targetColor, parsedThreshold);
+                runner.run(job.id(), video, targetColor, parsedThreshold);
             } else {
-                runner.run(job.id(), filename, targetColor, parsedThreshold, thumbWar);
+                runner.run(job.id(), video, targetColor, parsedThreshold, thumbWar);
             }
         } catch (RejectedExecutionException e) {
+            storage.release(video.spaceId());
             // The pool is saturated. Spring's TaskRejectedException extends
             // RejectedExecutionException, so catching the parent covers both.
             log.warn("Executor refused job {}", job.id(), e);

@@ -82,14 +82,15 @@ final class ThumbWarQuery {
                 colorCue);
     }
 
-    private static void point(String name, String value) {
+    /** Checks one seed is X,Y in whole pixels. Shared with PreviewController. */
+    static void point(String name, String value) {
         if (!POINT.matcher(value).matches()) {
             throw ApiException.badRequest(name + " must be X,Y in video pixels, such as 146,1028.");
         }
     }
 
     /** The trimmed value, or null when it is absent or blank. */
-    private static String value(Map<String, String> query, String name) {
+    static String value(Map<String, String> query, String name) {
         String v = query.get(name);
         return v == null || v.isBlank() ? null : v.trim();
     }

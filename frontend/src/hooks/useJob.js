@@ -30,11 +30,11 @@ export function useJob(filename) {
   const startedAt = useRef(null);
 
   /**
-   * Step 4: submit the job with the settings currently on screen. options
-   * carries the seeds and referee settings; see startJob in api.js.
+   * Step 4: submit the job. options carries the seeds and referee settings;
+   * see startJob in api.js.
    */
   const submit = useCallback(
-    async (targetColor, threshold, options) => {
+    async (options) => {
       setSubmitting(true);
       setError(null);
       setResultUrl(null);
@@ -42,7 +42,7 @@ export function useJob(filename) {
       setElapsed(0);
 
       try {
-        const id = await startJob(filename, targetColor, threshold, options);
+        const id = await startJob(filename, options);
         startedAt.current = Date.now();
         setJobId(id);
         // The server has accepted the work (202) but not finished it.

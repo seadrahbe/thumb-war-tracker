@@ -1,6 +1,8 @@
 package io.github.jaronie.centroidServer.service;
 
 import io.github.jaronie.centroidServer.exception.ApiException;
+import io.github.jaronie.centroidServer.storage.ResolvedVideo;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
@@ -11,12 +13,14 @@ import java.io.ByteArrayOutputStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class SampleServiceTest {
 
-    private static final String NAME = "clip.mp4";
+    /** Already resolved, as the controller hands it over. */
+    private static final ResolvedVideo NAME = new ResolvedVideo("clip.mp4",
+            Path.of("/videos/clip.mp4"), Path.of("/thumbs/clip.mp4.jpg"),
+            Path.of("/sessions/s/results/clip.mp4.csv"), "/api/results/clip.mp4.csv", "s", false);
 
     private static byte[] png(int width, int height, int rgb) throws Exception {
         BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
@@ -28,11 +32,9 @@ class SampleServiceTest {
     }
 
     private SampleService serviceReturning(byte[] bytes) {
-        VideoLibraryService library = mock(VideoLibraryService.class);
-        when(library.isKnownVideo(NAME)).thenReturn(true);
         ThumbnailService thumbnails = mock(ThumbnailService.class);
         when(thumbnails.thumbnailFor(NAME)).thenReturn(bytes);
-        return new SampleService(library, thumbnails);
+        return new SampleService(thumbnails);
     }
 
     @Test
@@ -69,26 +71,11 @@ class SampleServiceTest {
 
     @Test
     void thumbnailFailurePropagates() {
-        VideoLibraryService library = mock(VideoLibraryService.class);
-        when(library.isKnownVideo("nope.mp4")).thenReturn(true);
         ThumbnailService thumbnails = mock(ThumbnailService.class);
-        when(thumbnails.thumbnailFor("nope.mp4"))
+        when(thumbnails.thumbnailFor(NAME))
                 .thenThrow(ApiException.serverError("Error generating thumbnail"));
         ApiException e = assertThrows(ApiException.class,
-                () -> new SampleService(library, thumbnails).colorAt("nope.mp4", 0, 0));
+                () -> new SampleService(thumbnails).colorAt(NAME, 0, 0));
         assertEquals("Error generating thumbnail", e.getMessage());
-    }
-
-    @Test
-    void unknownFilenameIsBadRequestAndNeverTouchesFfmpeg() {
-        VideoLibraryService library = mock(VideoLibraryService.class);
-        when(library.isKnownVideo("ghost.mp4")).thenReturn(false);
-        ThumbnailService thumbnails = mock(ThumbnailService.class);
-
-        ApiException e = assertThrows(ApiException.class,
-                () -> new SampleService(library, thumbnails).colorAt("ghost.mp4", 0, 0));
-
-        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
-        verifyNoInteractions(thumbnails);
     }
 }

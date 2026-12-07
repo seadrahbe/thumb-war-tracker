@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Button, Paper, Stack, Typography } from '@mui/material';
 
 /**
  * Instructions and readout for the two seed clicks. The clicking itself
@@ -6,20 +6,9 @@ import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
  *
  * The seeds are each player's HAND (the middle of the back of the hand or
  * fist), not the thumb, and P1 is always the player on the left. Picking is
- * opt-in: the overlay stays in crop-drag mode until "Mark players" is pressed.
+ * opt-in: clicks on the frame do nothing until "Mark players" is pressed.
  */
-export default function SeedPanel({
-  seeds,
-  colors,
-  next,
-  error,
-  order,
-  marking,
-  onStartMarking,
-  onSwap,
-  onReset,
-  onUseColor,
-}) {
+export default function SeedPanel({ seeds, next, order, marking, onStartMarking, onSwap, onReset }) {
   return (
     <Paper variant="outlined" sx={{ p: 2.5 }} data-testid="seed-panel">
       <Typography variant="h6" gutterBottom>
@@ -46,35 +35,9 @@ export default function SeedPanel({
           >
             <Typography sx={{ width: 28, fontWeight: 'bold' }}>{key.toUpperCase()}</Typography>
             {seeds[key] ? (
-              <>
-                <Typography variant="body2" component="code" sx={{ whiteSpace: 'nowrap' }}>
-                  {seeds[key].x}, {seeds[key].y}
-                </Typography>
-                {colors[key] && (
-                  <>
-                    <Box
-                      sx={{
-                        width: 18,
-                        height: 18,
-                        borderRadius: 0.5,
-                        border: '1px solid #888',
-                        bgcolor: `#${colors[key]}`,
-                      }}
-                    />
-                    <Typography variant="body2" component="code">
-                      {colors[key]}
-                    </Typography>
-                    {onUseColor && (
-                      <Button
-                        size="small"
-                        onClick={() => onUseColor(`#${colors[key].toLowerCase()}`)}
-                      >
-                        Use as target color
-                      </Button>
-                    )}
-                  </>
-                )}
-              </>
+              <Typography variant="body2" component="code" sx={{ whiteSpace: 'nowrap' }}>
+                {seeds[key].x}, {seeds[key].y}
+              </Typography>
             ) : (
               <Typography variant="body2" color="text.secondary">
                 not set
@@ -100,11 +63,6 @@ export default function SeedPanel({
         </Alert>
       )}
 
-      {error && (
-        <Alert severity="warning" sx={{ mt: 1.5 }}>
-          Could not read the color: {error}
-        </Alert>
-      )}
 
       <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
         {next && !marking && (
