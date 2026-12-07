@@ -15,7 +15,6 @@ export default defineConfig({
       '/thumbnail': BACKEND,
       '/sample': BACKEND,
       '/process': BACKEND,
-      '/results': BACKEND,
 
       // Same path as the page route /preview/:filename: only proxy the fetch()
       // calls, and let page navigations fall through to the app.

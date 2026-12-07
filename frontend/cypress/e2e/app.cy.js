@@ -55,20 +55,20 @@ function stubCommon() {
   }).as('thumbnail');
 }
 
-describe('Video Chooser (/videos)', () => {
+describe('All videos (/videos)', () => {
   beforeEach(stubCommon);
 
   it('lists the videos returned by GET /api/videos', () => {
     cy.visit('/videos');
     cy.wait('@videos');
 
-    cy.get('.MuiList-root .MuiListItemButton-root').should('have.length', VIDEOS.length);
+    cy.get('[data-testid=video-card]').should('have.length', VIDEOS.length);
     cy.contains('testclip.mp4').should('be.visible');
   });
 
-  it('redirects / to /videos', () => {
+  it('redirects / to the upload page', () => {
     cy.visit('/');
-    cy.location('pathname').should('eq', '/videos');
+    cy.location('pathname').should('eq', '/upload');
   });
 
   it('navigates to the preview page when a video is clicked', () => {
@@ -186,7 +186,7 @@ describe('Job submission and tracking', () => {
           ? { statusCode: 200, body: { status: 'processing' } }
           : {
               statusCode: 200,
-              body: { status: 'done', result: '/results/testclip.mp4.csv' },
+              body: { status: 'done', result: '/api/results/testclip.mp4.csv' },
             }
       );
     }).as('status');
@@ -207,7 +207,7 @@ describe('Job submission and tracking', () => {
     cy.get('[data-testid=csv-link]').should(
       'have.attr',
       'href',
-      '/results/testclip.mp4.csv'
+      '/api/results/testclip.mp4.csv'
     );
   });
 

@@ -8,7 +8,7 @@ import { Alert, Button, Paper, Stack, Typography } from '@mui/material';
 export default function TipPreviewPanel({ ready, state, onRun }) {
   const t = state.tips;
   return (
-    <Paper variant="outlined" sx={{ p: 2 }} data-testid="tip-preview-panel">
+    <Paper variant="outlined" sx={{ p: 2.5 }} data-testid="tip-preview-panel">
       <Typography variant="h6" gutterBottom>
         Preview the tips
       </Typography>

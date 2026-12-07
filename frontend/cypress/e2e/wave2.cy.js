@@ -265,9 +265,9 @@ describe('finished job: verdict and chart', () => {
     cy.intercept('POST', `/process/${VIDEO}*`, { statusCode: 202, body: { jobId: 'job-1' } });
     cy.intercept('GET', '/process/job-1/status', {
       statusCode: 200,
-      body: { status: 'done', result: `/results/${VIDEO}.csv` },
+      body: { status: 'done', result: `/api/results/${VIDEO}.csv` },
     });
-    cy.intercept('GET', `/results/${VIDEO}.csv`, {
+    cy.intercept('GET', `/api/results/${VIDEO}.csv`, {
       statusCode: 200,
       headers: { 'content-type': 'text/csv' },
       fixture: 'sample-tracks.csv',
@@ -306,9 +306,9 @@ describe('finished job with an old-format CSV', () => {
     cy.intercept('POST', `/process/${VIDEO}*`, { statusCode: 202, body: { jobId: 'job-2' } });
     cy.intercept('GET', '/process/job-2/status', {
       statusCode: 200,
-      body: { status: 'done', result: `/results/${VIDEO}.csv` },
+      body: { status: 'done', result: `/api/results/${VIDEO}.csv` },
     });
-    cy.intercept('GET', `/results/${VIDEO}.csv`, {
+    cy.intercept('GET', `/api/results/${VIDEO}.csv`, {
       statusCode: 200,
       headers: { 'content-type': 'text/csv' },
       body: 'seconds,x,y\n0.000,10,20\n',

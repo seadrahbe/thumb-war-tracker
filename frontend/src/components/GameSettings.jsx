@@ -3,7 +3,7 @@ import { Paper, Stack, TextField, Typography } from '@mui/material';
 /** The two referee numbers the current tracker uses. Blank means "use the default". */
 export default function GameSettings({ pinHold, leadMargin, errors, onPinHold, onLeadMargin }) {
   return (
-    <Paper variant="outlined" sx={{ p: 2 }} data-testid="game-settings">
+    <Paper variant="outlined" sx={{ p: 2.5 }} data-testid="game-settings">
       <Typography variant="h6" gutterBottom>
         Game settings (optional)
       </Typography>

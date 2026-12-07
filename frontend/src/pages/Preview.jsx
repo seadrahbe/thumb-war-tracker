@@ -180,34 +180,29 @@ function PreviewPage({ filename }) {
   return (
     <Stack spacing={3}>
       <Box>
-        <Button component={Link} to="/videos">← Back to videos</Button>
+        <Button component={Link} to="/videos" sx={{ ml: -1.5, mb: 0.5 }}>
+          ← All videos
+        </Button>
+        <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere' }}>
+          {filename}
+        </Typography>
       </Box>
-      <Typography variant="h4">{filename}</Typography>
 
-      {status === 'loading' && <CircularProgress />}
+      {status === 'loading' && (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+          <CircularProgress />
+        </Box>
+      )}
       {status === 'error' && <Alert severity="error">Could not load the thumbnail.</Alert>}
       {status === 'ready' && (
-        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
-          <Box>
-            <Stack
-              direction="row"
-              sx={{
-                width: '100%',
-                mb: 0.5,
-                justifyContent: 'space-between',
-                alignItems: 'baseline',
-              }}
+        <>
+          <Box sx={{ display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
+            <FramePanel
+              title="Original"
+              hint={pickingSeeds ? `click to place ${next.toUpperCase()}` : 'drag to set a search region'}
+              highlight={pickingSeeds}
             >
-              <Typography variant="subtitle1">Original</Typography>
-              <Typography variant="caption" color="text.secondary">
-                {pickingSeeds
-                  ? `click to place ${next.toUpperCase()}`
-                  : 'drag to set a search region'}
-              </Typography>
-            </Stack>
-            {/* position: relative establishes the box the overlay is pinned to. */}
-            <Box sx={{ position: 'relative', lineHeight: 0 }}>
-              <img src={url} alt={`First frame of ${filename}`} style={{ width: '100%' }} />
+              <img src={url} alt={`First frame of ${filename}`} style={{ width: '100%', display: 'block' }} />
               <FrameOverlay
                 width={dims.width}
                 height={dims.height}
@@ -219,27 +214,11 @@ function PreviewPage({ filename }) {
                 tips={tipsOnFrame}
                 onSeedPick={pickingSeeds ? pick : undefined}
               />
-            </Box>
-          </Box>
-          <Box>
-            <Stack
-              direction="row"
-              sx={{
-                width: '100%',
-                mb: 0.5,
-                justifyContent: 'space-between',
-                alignItems: 'baseline',
-              }}
-            >
-              <Typography variant="subtitle1">Binarized</Typography>
-              <Typography variant="caption" color="text.secondary">
-                updates live
-              </Typography>
-            </Stack>
-            <Box sx={{ position: 'relative', lineHeight: 0 }}>
+            </FramePanel>
+            <FramePanel title="Binarized" hint="updates live">
               <canvas
                 ref={canvasRef}
-                style={{ width: '100%', imageRendering: 'pixelated' }}
+                style={{ width: '100%', display: 'block', imageRendering: 'pixelated' }}
                 data-testid="binarized-canvas"
               />
               <FrameOverlay
@@ -248,128 +227,139 @@ function PreviewPage({ filename }) {
                 centroid={largest?.centroid}
                 seeds={seeds}
               />
-            </Box>
+            </FramePanel>
           </Box>
-        </Box>
-      )}
 
-      <Stack spacing={1} sx={{ maxWidth: 480 }}>
-        <label>
-          Target color{' '}
-          <input
-            type="color"
-            value={color}
-            onChange={(e) => setColor(e.target.value)}
-            data-testid="color-picker"
-          />
-        </label>
-        <Typography id="threshold-label">Threshold: {threshold}</Typography>
-        <Slider
-          aria-labelledby="threshold-label"
-          min={0}
-          max={442}
-          value={threshold}
-          onChange={(_, v) => setThreshold(v)}
-          data-testid="threshold-slider"
-        />
-        <Typography variant="caption" color="text.secondary">
-          A pixel turns white when its distance to the target color is strictly
-          less than this. 0 gives an all-black image; 442 is past the largest
-          possible RGB distance, so everything matches.
-        </Typography>
-      </Stack>
-
-      {status === 'ready' && (
-        <>
-          <SeedPanel
-            seeds={seeds}
-            colors={colors}
-            next={next}
-            error={seedError}
-            order={order}
-            marking={marking}
-            onStartMarking={() => setMarking(true)}
-            onSwap={handleSwap}
-            onReset={handleReset}
-            onUseColor={setColor}
-          />
-
-          <TipPreviewPanel ready={order === 'ok'} state={tipPreview} onRun={runTipPreview} />
-
-          <GameSettings
-            pinHold={pinHold}
-            leadMargin={leadMargin}
-            errors={settings.errors}
-            onPinHold={setPinHold}
-            onLeadMargin={setLeadMargin}
-          />
-
-          <Paper variant="outlined" sx={{ p: 2.5 }}>
-            <Typography variant="h6" gutterBottom>
-              Largest connected group
-            </Typography>
-
-            <Stack
-              direction="row"
-              spacing={4}
-              useFlexGap
-              sx={{ flexWrap: 'wrap' }}
-              data-testid="stats"
-            >
-              <Box>
-                <Typography variant="caption" color="text.secondary" display="block">
-                  GROUPS FOUND
-                </Typography>
-                <Typography variant="h6">{groups.length}</Typography>
-              </Box>
-              <Box>
-                <Typography variant="caption" color="text.secondary" display="block">
-                  LARGEST GROUP SIZE
-                </Typography>
-                <Typography variant="h6">{largest ? `${largest.size} px` : '--'}</Typography>
-              </Box>
-              <Box>
-                <Typography variant="caption" color="text.secondary" display="block">
-                  CENTROID
-                </Typography>
-                <Typography variant="h6" data-testid="centroid">
-                  {largest ? `(${largest.centroid.x}, ${largest.centroid.y})` : 'no match'}
-                </Typography>
-              </Box>
+          <Box
+            sx={{
+              display: 'grid',
+              gap: 2.5,
+              alignItems: 'start',
+              gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+            }}
+          >
+            <Stack spacing={2.5}>
+              <SeedPanel
+                seeds={seeds}
+                colors={colors}
+                next={next}
+                error={seedError}
+                order={order}
+                marking={marking}
+                onStartMarking={() => setMarking(true)}
+                onSwap={handleSwap}
+                onReset={handleReset}
+                onUseColor={setColor}
+              />
+              <TipPreviewPanel ready={order === 'ok'} state={tipPreview} onRun={runTipPreview} />
+              <GameSettings
+                pinHold={pinHold}
+                leadMargin={leadMargin}
+                errors={settings.errors}
+                onPinHold={setPinHold}
+                onLeadMargin={setLeadMargin}
+              />
             </Stack>
 
-            {/* The unique feature's readout and reset. */}
-            <Stack
-              direction="row"
-              spacing={2}
-              useFlexGap
-              sx={{
-                mt: 2.5,
-                pt: 2,
-                borderTop: 1,
-                borderColor: 'divider',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-              }}
-            >
-              {roi ? (
-                <>
-                  <Chip
-                    size="small"
-                    label={`Search region: x=${roi.x} y=${roi.y} w=${roi.width} h=${roi.height}`}
+            <Stack spacing={2.5}>
+
+              <Paper variant="outlined" sx={{ p: 2.5 }}>
+                <Typography variant="h6" gutterBottom>
+                  Color detector
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  For single-color runs without marked players. The thumb-war tracker finds skin
+                  on its own and ignores these.
+                </Typography>
+
+                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1.5 }}>
+                  <Box
+                    component="label"
+                    htmlFor="target-color"
+                    sx={{ fontWeight: 700, fontSize: 15 }}
+                  >
+                    Target color
+                  </Box>
+                  <input
+                    id="target-color"
+                    type="color"
+                    value={color}
+                    onChange={(e) => setColor(e.target.value)}
+                    data-testid="color-picker"
+                    style={{
+                      width: 44,
+                      height: 30,
+                      padding: 0,
+                      border: 'none',
+                      borderRadius: 8,
+                      background: 'none',
+                      cursor: 'pointer',
+                    }}
                   />
-                  <Button size="small" onClick={() => setRoi(null)} data-testid="clear-roi">
-                    Clear region
-                  </Button>
-                </>
-              ) : (
-                <Typography variant="body2" color="text.secondary">
-                  Searching the whole frame. Drag a rectangle on the original to
-                  ignore dark borders that out-size the salamander.
+                  <Typography variant="body2" color="text.secondary" component="code">
+                    {color.toUpperCase()}
+                  </Typography>
+                </Stack>
+
+                <Typography id="threshold-label" sx={{ fontWeight: 700, fontSize: 15 }}>
+                  Threshold: {threshold}
                 </Typography>
-              )}
+                <Slider
+                  aria-labelledby="threshold-label"
+                  min={0}
+                  max={442}
+                  value={threshold}
+                  onChange={(_, v) => setThreshold(v)}
+                  data-testid="threshold-slider"
+                />
+                <Typography variant="caption" color="text.secondary" display="block">
+                  A pixel turns white when its distance to the target color is less than this.
+                  0 matches nothing; 442 matches everything.
+                </Typography>
+
+                <Stack
+                  direction="row"
+                  spacing={3}
+                  useFlexGap
+                  sx={{ flexWrap: 'wrap', mt: 2.5, pt: 2, borderTop: 1, borderColor: 'divider' }}
+                  data-testid="stats"
+                >
+                  <Stat label="Groups found" value={groups.length} />
+                  <Stat label="Largest group" value={largest ? `${largest.size} px` : '--'} />
+                  <Stat
+                    label="Centroid"
+                    value={largest ? `(${largest.centroid.x}, ${largest.centroid.y})` : 'no match'}
+                    testId="centroid"
+                  />
+                </Stack>
+
+                {/* The search region's readout and reset. */}
+                <Stack
+                  direction="row"
+                  spacing={2}
+                  useFlexGap
+                  sx={{ mt: 2, alignItems: 'center', flexWrap: 'wrap' }}
+                >
+                  {roi ? (
+                    <>
+                      <Chip
+                        size="small"
+                        label={`Search region: x=${roi.x} y=${roi.y} w=${roi.width} h=${roi.height}`}
+                      />
+                      <Button size="small" onClick={() => setRoi(null)} data-testid="clear-roi">
+                        Clear region
+                      </Button>
+                    </>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      Searching the whole frame. Drag a rectangle on the original to search only
+                      part of it.
+                    </Typography>
+                  )}
+                </Stack>
+              </Paper>
             </Stack>
-          </Paper>
+          </Box>
         </>
       )}
 
@@ -386,5 +376,51 @@ function PreviewPage({ filename }) {
         options={jobOptions}
       />
     </Stack>
+  );
+}
+
+/** One frame with its title bar. The overlay is pinned to the frame, not the card. */
+function FramePanel({ title, hint, highlight = false, children }) {
+  return (
+    <Paper
+      variant="outlined"
+      sx={{
+        p: 1.5,
+        borderColor: highlight ? 'primary.main' : undefined,
+        transition: 'border-color 150ms ease',
+      }}
+    >
+      <Stack
+        direction="row"
+        sx={{ px: 0.5, pb: 1, justifyContent: 'space-between', alignItems: 'baseline' }}
+      >
+        <Typography variant="subtitle1">{title}</Typography>
+        <Typography variant="caption" color={highlight ? 'primary.main' : 'text.secondary'}>
+          {hint}
+        </Typography>
+      </Stack>
+      {/* position: relative establishes the box the overlay is pinned to. */}
+      <Box sx={{ position: 'relative', lineHeight: 0, borderRadius: 1.5, overflow: 'hidden' }}>
+        {children}
+      </Box>
+    </Paper>
+  );
+}
+
+function Stat({ label, value, testId }) {
+  return (
+    <Box>
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        display="block"
+        sx={{ textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700 }}
+      >
+        {label}
+      </Typography>
+      <Typography variant="h6" data-testid={testId}>
+        {value}
+      </Typography>
+    </Box>
   );
 }

@@ -21,7 +21,7 @@ export default function SeedPanel({
   onUseColor,
 }) {
   return (
-    <Paper variant="outlined" sx={{ p: 2 }} data-testid="seed-panel">
+    <Paper variant="outlined" sx={{ p: 2.5 }} data-testid="seed-panel">
       <Typography variant="h6" gutterBottom>
         Mark the two players
       </Typography>
@@ -47,7 +47,7 @@ export default function SeedPanel({
             <Typography sx={{ width: 28, fontWeight: 'bold' }}>{key.toUpperCase()}</Typography>
             {seeds[key] ? (
               <>
-                <Typography variant="body2" component="code">
+                <Typography variant="body2" component="code" sx={{ whiteSpace: 'nowrap' }}>
                   {seeds[key].x}, {seeds[key].y}
                 </Typography>
                 {colors[key] && (

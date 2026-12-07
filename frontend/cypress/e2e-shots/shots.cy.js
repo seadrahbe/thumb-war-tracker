@@ -21,7 +21,7 @@ const shot = (name) => {
 describe('screenshots', () => {
   it('video chooser', () => {
     cy.visit('/videos');
-    cy.get('.MuiListItemButton-root').should('exist');
+    cy.get('[data-testid=video-card]').should('exist');
     shot('01-video-chooser');
   });
 

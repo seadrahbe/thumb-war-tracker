@@ -81,7 +81,7 @@ export function thumbnailUrl(filename) {
 //        -> 202 {"jobId": "..."}
 //   GET  /process/{jobId}/status
 //        -> {"status":"processing"}
-//         | {"status":"done","result":"/results/intro.mp4.csv"}
+//         | {"status":"done","result":"/api/results/intro.mp4.csv"}
 //         | {"status":"error","error":"..."}
 //
 // Errors come back as {"error": "message"}, same as fetchVideos above.
@@ -147,7 +147,7 @@ export async function fetchJobStatus(jobId) {
     const job = mockJobs.get(jobId);
     if (!job) throw new Error('Job ID not found');
     if (Date.now() - job.startedAt < MOCK_JOB_MS) return { status: 'processing' };
-    return { status: 'done', result: `/results/${job.filename}.csv` };
+    return { status: 'done', result: `/api/results/${job.filename}.csv` };
   }
 
   const res = await fetch(`/process/${encodeURIComponent(jobId)}/status`);
@@ -183,4 +183,75 @@ export async function fetchPreview(filename, p1Seed, p2Seed) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok || body.error) throw new Error(body.error ?? `Request failed (${res.status})`);
   return body;
+}
+
+// ---------------------------------------------------------------------------
+// Uploads.
+//
+//   POST /api/uploads   multipart field "file" -> 201 {filename, original, sizeBytes, uploadedAt}
+//   GET  /api/uploads   -> this session's uploads, newest first
+//
+// An upload is private to this browser session (the server's session cookie):
+// only this session can list, preview or process it, and the server deletes
+// it when the session ends. It is saved under `filename`, which may differ
+// from the name the file had (unsafe characters are replaced, and a clash
+// gets -1, -2, ...). Results are private too, at /api/results/{name}.csv.
+// ---------------------------------------------------------------------------
+
+/** Mock mode's stand-in for the server session. */
+const mockUploads = [];
+
+/**
+ * Uploads one video. onProgress(fraction 0..1) is called as bytes go out.
+ * XMLHttpRequest rather than fetch, because fetch cannot report upload progress.
+ */
+export function uploadVideo(file, onProgress = () => {}) {
+  if (USE_MOCKS) {
+    return (async () => {
+      for (let i = 1; i <= 5; i++) {
+        await delay(150);
+        onProgress(i / 5);
+      }
+      const record = {
+        filename: file.name.replace(/[^A-Za-z0-9._-]/g, '_'),
+        original: file.name,
+        sizeBytes: file.size,
+        uploadedAt: new Date().toISOString(),
+      };
+      mockUploads.push(record);
+      return record;
+    })();
+  }
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/uploads');
+    xhr.responseType = 'json';
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      const body = xhr.response ?? {};
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body);
+      else reject(new Error(body.error ?? `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error('Upload failed: could not reach the server.'));
+    const form = new FormData();
+    form.append('file', file);
+    xhr.send(form);
+  });
+}
+
+/** The videos uploaded in this browser session, newest first. */
+export async function fetchSessionUploads() {
+  if (USE_MOCKS) {
+    await delay(200);
+    return [...mockUploads].reverse();
+  }
+  const res = await fetch('/api/uploads');
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `Request failed (${res.status})`);
+  }
+  return res.json();
 }
