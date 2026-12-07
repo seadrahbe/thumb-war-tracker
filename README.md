@@ -1,8 +1,11 @@
 # Thumb War Tracker
 
-This app accepts a video of two players engaging in a game of Thumb War and determines the winner. 
+This app accepts a video of two players engaging in a game of Thumb War and determines the winner. The left player is Player One and the right player is Player Two. 
 
 Developed by Jaron Bautista & Seadrah Berger as a final project for SDEV 334 at Green River College, taught by Auberon Lopez.
+
+Backend: Java + Maven, Bootstrap, FFmpeg
+Frontend: Node.js + Vite
 
 ## How It Works
 
@@ -27,3 +30,30 @@ Pinning: when one thumb is hidden and the other is visible, the visible player i
 Winning: a pin held for 3 seconds wins. All timing uses video timestamps instead of frame counts.
 
 Missing data: a thumb that disappears briefly keeps its last position for a quarter second. If both thumbs vanish, the state freezes and the timer stops until they come back.
+
+## To start:
+
+1.) Build the processor jar. (Change the platform flag to match your machine! Linux is shown below, but some other options: windows-x86_64, macosx-x86_64 and macosx-arm64)
+
+```
+cd backend/processor
+mvn clean package -DskipTests -Djavacpp.platform=linux-x86_64
+```
+
+2.) Start the server.
+```
+cd backend/server
+mvn spring-boot:run
+```
+
+3.) Start the frontend, then open http://localhost:5173.
+
+```
+cd frontend
+npm install
+npm run dev
+```
+
+
+
+
