@@ -110,21 +110,41 @@ describe('seed picker', () => {
 describe('seed order', () => {
   beforeEach(openPreview);
 
-  it('accepts P1 on the left', () => {
+  it('makes the left hand P1 when it is clicked first', () => {
     placeSeeds(LEFT, RIGHT);
-    cy.get('[data-testid=seed-order-warning]').should('not.exist');
+    cy.get('[data-testid=seed-row-p1] code').invoke('text').then((t) => {
+      expect(Number(t.split(',')[0])).to.be.closeTo(LEFT.x, 1);
+    });
+    cy.get('[data-testid=seed-row-p2] code').invoke('text').then((t) => {
+      expect(Number(t.split(',')[0])).to.be.closeTo(RIGHT.x, 1);
+    });
     cy.get('[data-testid=process-button]').should('not.be.disabled');
   });
 
-  it('warns when P1 is on the right, blocks Process, and Swap fixes it', () => {
+  it('still makes the left hand P1 when the right hand is clicked first', () => {
     placeSeeds(RIGHT, LEFT);
-    cy.get('[data-testid=seed-order-warning]').should('be.visible');
-    cy.get('[data-testid=process-button]').should('be.disabled');
-    cy.get('[data-testid=blocked-reason]').should('contain', 'Swap the seeds');
-
-    cy.get('[data-testid=swap-seeds]').click();
-    cy.get('[data-testid=seed-order-warning]').should('not.exist');
+    cy.get('[data-testid=seed-row-p1] code').invoke('text').then((t) => {
+      expect(Number(t.split(',')[0])).to.be.closeTo(LEFT.x, 1);
+    });
+    cy.get('[data-testid=seed-row-p2] code').invoke('text').then((t) => {
+      expect(Number(t.split(',')[0])).to.be.closeTo(RIGHT.x, 1);
+    });
+    cy.contains('Swap').should('not.exist');
     cy.get('[data-testid=process-button]').should('not.be.disabled');
+  });
+
+  it('sends the left hand as P1 to the server', () => {
+    cy.intercept('POST', `/process/${VIDEO}*`, (req) => {
+      const [p1x] = req.query.p1Seed.split(',').map(Number);
+      const [p2x] = req.query.p2Seed.split(',').map(Number);
+      expect(p1x).to.be.lessThan(p2x);
+      req.reply({ statusCode: 202, body: { jobId: 'job-o' } });
+    }).as('submit');
+    cy.intercept('GET', '/process/job-o/status', { statusCode: 200, body: { status: 'processing' } });
+
+    placeSeeds(RIGHT, LEFT);
+    cy.get('[data-testid=process-button]').click();
+    cy.wait('@submit');
   });
 });
 

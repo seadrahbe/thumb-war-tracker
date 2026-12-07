@@ -222,6 +222,17 @@ public record ThumbWarOptions(
 
         String output = positional.size() > 3 ? positional.get(3) : DEFAULT_OUTPUT;
 
+        // P1 is the left player: the tracker grows P1's hand from the left
+        // edge of the frame, where that player's arm comes in. Seeds given the
+        // other way round are put in that order rather than refused, so
+        // labelling the hands right to left still tracks correctly. The CSV's
+        // p1 columns are then the left player's.
+        if (p1Seed != null && p2Seed != null && p1Seed.x() > p2Seed.x()) {
+            Coordinate left = p2Seed;
+            p2Seed = p1Seed;
+            p1Seed = left;
+        }
+
         return new ThumbWarOptions(positional.get(0), targetColor, threshold, output,
                 inset, crop, scale, p1Seed, p2Seed, start, end, minSize, tipRadius, previewFrame,
                 new RefereeOptions(pinLine, pinHold, leadMargin, pinDistance), colorCue);

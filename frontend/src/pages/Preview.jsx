@@ -52,7 +52,7 @@ function PreviewPage({ filename }) {
 
   // The two seed clicks. Picking is opt-in ("Mark players"), so a stray click
   // on the frame does nothing.
-  const { seeds, next, pick, swap, reset: resetSeeds } = useSeeds();
+  const { seeds, next, pick, reset: resetSeeds } = useSeeds();
   const [marking, setMarking] = useState(false);
   const pickingSeeds = marking && next !== null;
 
@@ -75,11 +75,9 @@ function PreviewPage({ filename }) {
   const blockedReason =
     order === 'incomplete'
       ? 'Mark both players first.'
-      : order === 'swapped'
-        ? 'Swap the seeds first: P1 must be the player on the left.'
-        : hasSettingsError
-          ? 'Fix the game settings above.'
-          : null;
+      : hasSettingsError
+        ? 'Fix the game settings above.'
+        : null;
 
   const jobOptions = {
     p1Seed: seeds.p1,
@@ -107,10 +105,6 @@ function PreviewPage({ filename }) {
   const handleReset = () => {
     resetSeeds();
     setMarking(false);
-    setTipPreview(IDLE_PREVIEW);
-  };
-  const handleSwap = () => {
-    swap();
     setTipPreview(IDLE_PREVIEW);
   };
 
@@ -228,10 +222,8 @@ function PreviewPage({ filename }) {
             <SeedPanel
               seeds={seeds}
               next={next}
-              order={order}
               marking={marking}
               onStartMarking={startMarking}
-              onSwap={handleSwap}
               onReset={handleReset}
             />
             <TipPreviewPanel ready={order === 'ok'} state={tipPreview} onRun={runTipPreview} />
