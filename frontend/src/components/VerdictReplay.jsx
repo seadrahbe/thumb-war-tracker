@@ -15,6 +15,9 @@ const PLAYER_COLORS = { P1: '#4dd0e1', P2: '#ffb74d' };
  * frame; elsewhere the timeupdate event (a few times a second) is the
  * fallback, and the playhead is then set back to the exact time.
  *
+ * When the video ended mid-pin, the stop time is its last frame, so it plays
+ * to the end and then announces the pinner.
+ *
  * It autoplays muted, because browsers only allow muted autoplay. With no
  * winner, the whole video plays and "No winner" is shown at the end.
  */
@@ -143,8 +146,9 @@ export default function VerdictReplay({ src, poster, summary }) {
             </Typography>
             {summary.winner && (
               <Typography sx={{ color: '#fff', fontWeight: 600 }}>
-                Decided at {summary.winSeconds.toFixed(2)}s after a{' '}
-                {summary.pinnedSeconds.toFixed(1)}s pin
+                {summary.endedMidPin
+                  ? `Still pinning when the video ended, after a ${summary.pinnedSeconds.toFixed(1)}s pin`
+                  : `Decided at ${summary.winSeconds.toFixed(2)}s after a ${summary.pinnedSeconds.toFixed(1)}s pin`}
               </Typography>
             )}
             <Stack direction="row" spacing={1.5} sx={{ pt: 1 }}>

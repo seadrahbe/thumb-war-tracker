@@ -2,7 +2,7 @@
 
 A React frontend for the Thumb War Tracker backend. Browse the available
 videos, click each player's hand on the first frame, check where the tracker
-puts the thumb tips, then process the whole clip into a CSV of tip positions
+puts the thumb tips, then process the whole clip into a CSV of thumb tip positions
 and the referee's verdict, shown as a chart.
 
 ![Live tuning](docs/live-tuning.png)
@@ -78,7 +78,7 @@ default path.
 | `/upload` | Upload a video (the landing page) |
 | `/uploads` | My uploads — the videos uploaded in this browser session |
 | `/videos` | All videos — everything the backend has |
-| `/preview/:filename` | Mark the players, preview the tips, and process the video |
+| `/preview/:filename` | Mark the players, preview the thumb tips, and process the video |
 | `/` | Redirects to `/upload` |
 
 ---

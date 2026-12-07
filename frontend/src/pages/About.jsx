@@ -4,7 +4,7 @@ import PageHeader from '../components/PageHeader.jsx';
 const STEPS = [
   [
     'Find the hands',
-    'Skin is picked out by how red each pixel is compared with its green and blue. That ratio stays about the same in light and shadow, so the whole hand is found and the background is left out.',
+    'The hand shape is detected by measuring color comparisons with RGB -- specifically, the ratio of red to blue and green. The ratio used stays about the same in light and shadow, so the whole hand is found and the background is left out.',
   ],
   [
     'Separate them',
@@ -12,7 +12,7 @@ const STEPS = [
   ],
   [
     'Find the thumbs',
-    'Each thumb tip is the highest point of that player’s region. The search stays near where the tip was in the last frame, so it can’t jump to something else.',
+    'Each thumb tip is the highest point of that player’s region. The search stays near where the thumb tip was in the last frame, so it can’t jump to something else.',
   ],
   [
     'Spot the pin',

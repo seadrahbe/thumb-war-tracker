@@ -369,6 +369,30 @@ height, and that let a ten-second stalemate report a winner. `ThumbWarReferee`
 now tests horizontal closeness and vertical separation separately. See
 `guide.md` 2.7.
 
+**A pinned thumb stays pinned until it comes back up.** `HandSplitFollower`
+used to drop a cover whenever, for one frame, too few of the other hand's
+pixels sat above the pinned tip; each such frame ended the pin and restarted
+the referee's 3 s count (p2_win had 13 separate pins, the longest 1.8 s). The
+cover is now sticky: it holds while the pinned thumb is still lowered
+(released above 80% of its raised height). p2_win: 9 pins, longest 2.46 s.
+Verdicts on the five clips available were unchanged, but stalemate's longest
+false pin grew from 0.83 s to 1.90 s, so watch that margin.
+
+**The referee has a pin grace, switched off.** `Config.withPinGrace(s)` lets a
+pin that breaks for at most `s` resume with its count. At 0.3 s it made
+stalemate a false P1 win (its false pins are one or two frames apart, as long
+as real blips) and fixed nothing the sticky cover had not, so
+`ThumbWarApp.PIN_GRACE_SECONDS` is 0. Change it only with the scoreboard.
+
+**A clip that ends mid-pin is a win.** `ThumbWarApp` writes each CSV row one
+frame late and calls `ThumbWarReferee.finish(lastSeconds)` after the last
+frame. If the last PINNING frame is within `END_GRACE_SECONDS` (0.5 s) of the
+end and only the pinner has led since, the pinner wins on the last row, even
+short of the 3 s count. In the CSV that is a WINS state on the final row only
+(a full-count win puts WINS on every row from the win on), and stdout says
+"still pinning when the video ended". The grace covers the tracker re-finding
+a pinned thumb for a frame or two, which the referee reports as LEADING.
+
 **`ThumbWarReferee` is terminal on the first win**, so a clip containing
 several games can only ever report game one. `full_tw_tests.MP4` is such a
 clip. Nothing resets the referee between games yet, and the CSV has no notion

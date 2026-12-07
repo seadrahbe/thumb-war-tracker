@@ -47,7 +47,7 @@ export default function JobPanel({
       </Typography>
 
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Runs the thumb-war tracker from the two hand clicks and writes a CSV with each tip&apos;s
+        Runs the thumb-war tracker from the two hand clicks and writes a CSV with each thumb tip&apos;s
         position and the referee&apos;s verdict for every frame.
       </Typography>
 
@@ -130,7 +130,7 @@ export default function JobPanel({
                   Download CSV
                 </Button>
                 <Typography variant="caption" color="text.secondary">
-                  Each frame&apos;s tip positions and the referee&apos;s call.
+                  Each frame&apos;s thumb tip positions and the referee&apos;s call.
                 </Typography>
               </Stack>
             </Stack>
