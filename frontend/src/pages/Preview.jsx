@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Paper,
-  Slider,
   Stack,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { analyzeFrame } from '../utils/pipeline.js';
+import { fetchPreview, thumbnailUrl, videoUrl } from '../api.js';
 import { parseGameSettings } from '../utils/gameSettings.js';
 import { seedOrder } from '../utils/seedOrder.js';
 import FrameOverlay from '../components/FrameOverlay.jsx';
@@ -31,11 +31,12 @@ export default function Preview() {
   return <PreviewPage key={filename} filename={filename} />;
 }
 
+/**
+ * One video: mark the two players on its first frame, check where the
+ * tracker puts the thumb tips, set the referee's numbers, and process it.
+ */
 function PreviewPage({ filename }) {
   const url = useMemo(() => thumbnailUrl(filename), [filename]);
-
-  const [color, setColor] = useState('#e53935');
-  const [threshold, setThreshold] = useState(120);
 
   // Load state is stored together with the url it belongs to, and the status
   // is derived during render. Resetting to 'loading' by calling setStatus at
@@ -43,40 +44,26 @@ function PreviewPage({ filename }) {
   // effect, which triggers a cascading re-render (and react-hooks flags it);
   // deriving it means switching videos shows 'loading' on the very first
   // render, with no extra pass.
-  const [load, setLoad] = useState({ url: null, status: 'loading' });
+  const [load, setLoad] = useState({ url: null, status: 'loading', width: 0, height: 0 });
   const status = load.url === url ? load.status : 'loading';
 
-  // Crop region, in frame pixels. null means "search the whole frame".
-  // Also keyed by url, so picking a different video drops the old region
-  // without another setState in an effect.
-  const [roiState, setRoiState] = useState({ url: null, roi: null });
-  const roi = roiState.url === url ? roiState.roi : null;
-  const setRoi = (nextRoi) => setRoiState({ url, roi: nextRoi });
-  // What the detector found on the current settings.
-  const [result, setResult] = useState({ groups: [], largest: null });
-  // Frame size, kept in state (not just the ref) so the overlays can size
-  // themselves once the image has loaded.
-  const [dims, setDims] = useState({ width: 0, height: 0 });
-
-  const canvasRef = useRef(null);
-  const sourceRef = useRef(null); // original ImageData, captured once per video
-
-  // Steps 4 and 5: submit the job and poll it to completion.
+  // Submit the job and poll it to completion.
   const job = useJob(filename);
 
-  // The two seed clicks. Picking is opt-in ("Mark players"), so the original
-  // frame stays in crop-drag mode by default.
-  const {
-    seeds,
-    colors,
-    next,
-    error: seedError,
-    pick,
-    swap,
-    reset: resetSeeds,
-  } = useSeeds(filename);
+  // The two seed clicks. Picking is opt-in ("Mark players"), so a stray click
+  // on the frame does nothing.
+  const { seeds, next, pick, reset: resetSeeds } = useSeeds();
   const [marking, setMarking] = useState(false);
   const pickingSeeds = marking && next !== null;
+
+  // The left panel shows either the first frame (where the players are
+  // marked) or the video itself.
+  const [view, setView] = useState('frame');
+  const [playError, setPlayError] = useState(false);
+  const startMarking = () => {
+    setView('frame');
+    setMarking(true);
+  };
   const order = seedOrder(seeds);
 
   // Referee settings, as the raw text of the fields. Blank = processor default.
@@ -86,8 +73,8 @@ function PreviewPage({ filename }) {
   const hasSettingsError = Object.keys(settings.errors).length > 0;
 
   const blockedReason =
-    order === 'swapped'
-      ? 'Swap the seeds first: P1 must be the player on the left.'
+    order === 'incomplete'
+      ? 'Mark both players first.'
       : hasSettingsError
         ? 'Fix the game settings above.'
         : null;
@@ -120,25 +107,13 @@ function PreviewPage({ filename }) {
     setMarking(false);
     setTipPreview(IDLE_PREVIEW);
   };
-  const handleSwap = () => {
-    swap();
-    setTipPreview(IDLE_PREVIEW);
-  };
 
-  // Load the thumbnail and capture its pixels.
+  // Load the thumbnail, to learn the frame size the overlay is drawn in.
   useEffect(() => {
     const img = new Image();
-    img.onload = () => {
-      const off = document.createElement('canvas');
-      off.width = img.naturalWidth;
-      off.height = img.naturalHeight;
-      const ctx = off.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(img, 0, 0);
-      sourceRef.current = ctx.getImageData(0, 0, off.width, off.height);
-      setDims({ width: off.width, height: off.height });
-      setLoad({ url, status: 'ready' });
-    };
-    img.onerror = () => setLoad({ url, status: 'error' });
+    img.onload = () =>
+      setLoad({ url, status: 'ready', width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => setLoad({ url, status: 'error', width: 0, height: 0 });
     img.src = url;
     return () => {
       img.onload = null;
@@ -146,230 +121,121 @@ function PreviewPage({ filename }) {
     };
   }, [url]);
 
-  // Re-binarize whenever the settings change, and find the connected groups.
-  //
-  // The work is deferred to a requestAnimationFrame: dragging the slider fires
-  // many change events per second, and without this each one would binarize
-  // and search the whole frame synchronously inside the event handler. One run
-  // per frame coalesces the bursts, and a pending run is cancelled when the
-  // settings change again.
-  useEffect(() => {
-    if (status !== 'ready') return;
-    const src = sourceRef.current;
-
-    const handle = requestAnimationFrame(() => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      canvas.width = src.width;
-      canvas.height = src.height;
-
-      const { rgba, groups, largest } = analyzeFrame(src, color, threshold, roi);
-      canvas
-        .getContext('2d')
-        .putImageData(new ImageData(rgba, src.width, src.height), 0, 0);
-
-      setResult({ groups, largest });
-    });
-
-    return () => cancelAnimationFrame(handle);
-  }, [status, color, threshold, roi]);
-
-  const { groups, largest } = result;
-
   return (
     <Stack spacing={3}>
       <Box>
-        <Button component={Link} to="/videos">← Back to videos</Button>
+        <Button component={Link} to="/videos" sx={{ ml: -1.5, mb: 0.5 }}>
+          ← All videos
+        </Button>
+        <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere' }}>
+          {filename}
+        </Typography>
       </Box>
-      <Typography variant="h4">{filename}</Typography>
 
-      {status === 'loading' && <CircularProgress />}
-      {status === 'error' && <Alert severity="error">Could not load the thumbnail.</Alert>}
-      {status === 'ready' && (
-        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
-          <Box>
-            <Stack
-              direction="row"
-              sx={{
-                width: '100%',
-                mb: 0.5,
-                justifyContent: 'space-between',
-                alignItems: 'baseline',
-              }}
-            >
-              <Typography variant="subtitle1">Original</Typography>
-              <Typography variant="caption" color="text.secondary">
-                {pickingSeeds
-                  ? `click to place ${next.toUpperCase()}`
-                  : 'drag to set a search region'}
-              </Typography>
-            </Stack>
-            {/* position: relative establishes the box the overlay is pinned to. */}
-            <Box sx={{ position: 'relative', lineHeight: 0 }}>
-              <img src={url} alt={`First frame of ${filename}`} style={{ width: '100%' }} />
-              <FrameOverlay
-                width={dims.width}
-                height={dims.height}
-                centroid={largest?.centroid}
-                roi={roi}
-                onRoiChange={setRoi}
-                interactive
-                seeds={seeds}
-                tips={tipsOnFrame}
-                onSeedPick={pickingSeeds ? pick : undefined}
-              />
-            </Box>
-          </Box>
-          <Box>
-            <Stack
-              direction="row"
-              sx={{
-                width: '100%',
-                mb: 0.5,
-                justifyContent: 'space-between',
-                alignItems: 'baseline',
-              }}
-            >
-              <Typography variant="subtitle1">Binarized</Typography>
-              <Typography variant="caption" color="text.secondary">
-                updates live
-              </Typography>
-            </Stack>
-            <Box sx={{ position: 'relative', lineHeight: 0 }}>
-              <canvas
-                ref={canvasRef}
-                style={{ width: '100%', imageRendering: 'pixelated' }}
-                data-testid="binarized-canvas"
-              />
-              <FrameOverlay
-                width={dims.width}
-                height={dims.height}
-                centroid={largest?.centroid}
-                seeds={seeds}
-              />
-            </Box>
-          </Box>
+      {status === 'loading' && (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+          <CircularProgress />
         </Box>
       )}
-
-      <Stack spacing={1} sx={{ maxWidth: 480 }}>
-        <label>
-          Target color{' '}
-          <input
-            type="color"
-            value={color}
-            onChange={(e) => setColor(e.target.value)}
-            data-testid="color-picker"
-          />
-        </label>
-        <Typography id="threshold-label">Threshold: {threshold}</Typography>
-        <Slider
-          aria-labelledby="threshold-label"
-          min={0}
-          max={442}
-          value={threshold}
-          onChange={(_, v) => setThreshold(v)}
-          data-testid="threshold-slider"
-        />
-        <Typography variant="caption" color="text.secondary">
-          A pixel turns white when its distance to the target color is strictly
-          less than this. 0 gives an all-black image; 442 is past the largest
-          possible RGB distance, so everything matches.
-        </Typography>
-      </Stack>
-
+      {status === 'error' && <Alert severity="error">Could not load the thumbnail.</Alert>}
       {status === 'ready' && (
-        <>
-          <SeedPanel
-            seeds={seeds}
-            colors={colors}
-            next={next}
-            error={seedError}
-            order={order}
-            marking={marking}
-            onStartMarking={() => setMarking(true)}
-            onSwap={handleSwap}
-            onReset={handleReset}
-            onUseColor={setColor}
-          />
-
-          <TipPreviewPanel ready={order === 'ok'} state={tipPreview} onRun={runTipPreview} />
-
-          <GameSettings
-            pinHold={pinHold}
-            leadMargin={leadMargin}
-            errors={settings.errors}
-            onPinHold={setPinHold}
-            onLeadMargin={setLeadMargin}
-          />
-
-          <Paper variant="outlined" sx={{ p: 2.5 }}>
-            <Typography variant="h6" gutterBottom>
-              Largest connected group
-            </Typography>
-
+        <Box
+          sx={{
+            display: 'grid',
+            gap: 2.5,
+            alignItems: 'start',
+            gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+          }}
+        >
+          <Paper
+            variant="outlined"
+            sx={{
+              p: 1.5,
+              borderColor: pickingSeeds ? 'primary.main' : undefined,
+              transition: 'border-color 150ms ease',
+              position: { md: 'sticky' },
+              top: { md: 96 },
+            }}
+          >
             <Stack
               direction="row"
-              spacing={4}
-              useFlexGap
-              sx={{ flexWrap: 'wrap' }}
-              data-testid="stats"
+              spacing={1}
+              sx={{ px: 0.5, pb: 1.25, justifyContent: 'space-between', alignItems: 'center' }}
             >
-              <Box>
-                <Typography variant="caption" color="text.secondary" display="block">
-                  GROUPS FOUND
-                </Typography>
-                <Typography variant="h6">{groups.length}</Typography>
-              </Box>
-              <Box>
-                <Typography variant="caption" color="text.secondary" display="block">
-                  LARGEST GROUP SIZE
-                </Typography>
-                <Typography variant="h6">{largest ? `${largest.size} px` : '--'}</Typography>
-              </Box>
-              <Box>
-                <Typography variant="caption" color="text.secondary" display="block">
-                  CENTROID
-                </Typography>
-                <Typography variant="h6" data-testid="centroid">
-                  {largest ? `(${largest.centroid.x}, ${largest.centroid.y})` : 'no match'}
-                </Typography>
-              </Box>
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                value={view}
+                onChange={(_, v) => v && setView(v)}
+                aria-label="Show the first frame or play the video"
+              >
+                <ToggleButton value="frame" data-testid="view-frame" sx={{ px: 1.5, textTransform: 'none' }}>
+                  First frame
+                </ToggleButton>
+                <ToggleButton value="video" data-testid="view-video" sx={{ px: 1.5, textTransform: 'none' }}>
+                  Play video
+                </ToggleButton>
+              </ToggleButtonGroup>
+              <Typography variant="caption" color={pickingSeeds ? 'primary.main' : 'text.secondary'}>
+                {view === 'frame' && pickingSeeds ? `click to place ${next.toUpperCase()}` : ''}
+              </Typography>
             </Stack>
 
-            {/* The unique feature's readout and reset. */}
-            <Stack
-              direction="row"
-              spacing={2}
-              useFlexGap
-              sx={{
-                mt: 2.5,
-                pt: 2,
-                borderTop: 1,
-                borderColor: 'divider',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-              }}
-            >
-              {roi ? (
-                <>
-                  <Chip
-                    size="small"
-                    label={`Search region: x=${roi.x} y=${roi.y} w=${roi.width} h=${roi.height}`}
-                  />
-                  <Button size="small" onClick={() => setRoi(null)} data-testid="clear-roi">
-                    Clear region
-                  </Button>
-                </>
-              ) : (
-                <Typography variant="body2" color="text.secondary">
-                  Searching the whole frame. Drag a rectangle on the original to
-                  ignore dark borders that out-size the salamander.
-                </Typography>
-              )}
-            </Stack>
+            {view === 'frame' ? (
+              /* position: relative establishes the box the overlay is pinned to. */
+              <Box sx={{ position: 'relative', lineHeight: 0, borderRadius: 1.5, overflow: 'hidden' }}>
+                <img
+                  src={url}
+                  alt={`First frame of ${filename}`}
+                  style={{ width: '100%', display: 'block' }}
+                />
+                <FrameOverlay
+                  width={load.width}
+                  height={load.height}
+                  seeds={seeds}
+                  tips={tipsOnFrame}
+                  onSeedPick={pickingSeeds ? pick : undefined}
+                />
+              </Box>
+            ) : videoUrl(filename) && !playError ? (
+              <Box
+                component="video"
+                data-testid="video-player"
+                src={videoUrl(filename)}
+                poster={url}
+                controls
+                playsInline
+                preload="metadata"
+                onError={() => setPlayError(true)}
+                sx={{ width: '100%', display: 'block', borderRadius: 1.5, bgcolor: '#000' }}
+              />
+            ) : (
+              <Alert severity="info" data-testid="video-unplayable">
+                {videoUrl(filename)
+                  ? 'This browser can’t play this video. iPhone videos recorded in HEVC play in Safari but may not in other browsers. The tracker can still process it.'
+                  : 'There is no video to play in mock mode.'}
+              </Alert>
+            )}
           </Paper>
-        </>
+
+          <Stack spacing={2.5}>
+            <SeedPanel
+              seeds={seeds}
+              next={next}
+              marking={marking}
+              onStartMarking={startMarking}
+              onReset={handleReset}
+            />
+            <TipPreviewPanel ready={order === 'ok'} state={tipPreview} onRun={runTipPreview} />
+            <GameSettings
+              pinHold={pinHold}
+              leadMargin={leadMargin}
+              errors={settings.errors}
+              onPinHold={setPinHold}
+              onLeadMargin={setLeadMargin}
+            />
+          </Stack>
+        </Box>
       )}
 
       <JobPanel
@@ -377,12 +243,10 @@ function PreviewPage({ filename }) {
         onSubmit={job.submit}
         onReset={job.reset}
         disabled={status !== 'ready' || Boolean(blockedReason)}
-        blockedReason={blockedReason}
-        targetColor={color}
-        threshold={threshold}
-        roi={roi}
-        thumbWar={order !== 'incomplete'}
+        blockedReason={status === 'ready' ? blockedReason : null}
         options={jobOptions}
+        videoSrc={videoUrl(filename)}
+        poster={url}
       />
     </Stack>
   );

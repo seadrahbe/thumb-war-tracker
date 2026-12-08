@@ -28,7 +28,8 @@ import io.github.jaronie.centroidFinder.image.Coordinate;
  *   <li>take each thumb tip as the highest point of that player's region near
  *       where it was last frame;</li>
  *   <li>decide whether one thumb is pinned, and report that thumb as missing
- *       -- the referee, in covered-only mode, counts that as a pin.</li>
+ *       -- the referee, in covered-only mode, counts that as a pin. Once
+ *       pinned, a thumb stays pinned until it comes back up.</li>
  * </ol>
  *
  * <p>Why grow from the hands: a thumb joins its own hand through smooth skin
@@ -164,6 +165,17 @@ public final class HandSplitFollower {
         boolean p1Covered = show1 && show2 && lowered1 && onTopOf(split, WatershedSplitter.SECOND, tip1, reach);
         if (show1 && show2 && lowered1 && lowered2 && !p1Covered && !p2Covered) {
             if (tip1.y() > tip2.y()) p1Covered = true; else p2Covered = true;
+        }
+        // Sticky cover: a thumb that was pinned last frame stays pinned while
+        // it is still down. The checks above sometimes miss a frame -- the
+        // pinned tip is found again just beside the other hand, so too few of
+        // the other player's pixels sit above it -- and without this every
+        // such frame ended the pin and restarted the referee's count. The pin
+        // ends when the thumb comes back up (lowered() releases at 80% of its
+        // raised height), or when the pinner's thumb is lost.
+        if (!p1Covered && !p2Covered) {
+            if (onTop == 1 && show1 && lowered2) p2Covered = true;
+            else if (onTop == 2 && show2 && lowered1) p1Covered = true;
         }
         lastDiag = new Diag(
                 tip1 == null ? Double.NaN : hand1Y - tip1.y(), rise1.ready() ? rise1.value() : Double.NaN, lowered1,

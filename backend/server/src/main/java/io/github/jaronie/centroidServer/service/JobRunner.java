@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 
 import io.github.jaronie.centroidServer.config.AppProperties;
 import io.github.jaronie.centroidServer.config.AsyncConfig;
+import io.github.jaronie.centroidServer.storage.ResolvedVideo;
+import io.github.jaronie.centroidServer.storage.SessionStorage;
 
 /**
  * Launches centroidFinder.jar as a separate OS process and records the outcome.
@@ -30,10 +32,12 @@ public class JobRunner {
 
     private final AppProperties props;
     private final JobService jobs;
+    private final SessionStorage storage;
 
-    public JobRunner(AppProperties props, JobService jobs) {
+    public JobRunner(AppProperties props, JobService jobs, SessionStorage storage) {
         this.props = props;
         this.jobs = jobs;
+        this.storage = storage;
     }
 
     /**
@@ -93,8 +97,8 @@ public class JobRunner {
 
     /** A single-target run, as before the two-thumb flags existed. */
     @Async(AsyncConfig.JOB_EXECUTOR)
-    public void run(String jobId, String filename, String targetColor, int threshold) {
-        runWith(jobId, filename, targetColor, threshold, ThumbWarParams.none());
+    public void run(String jobId, ResolvedVideo video, String targetColor, int threshold) {
+        runWith(jobId, video, targetColor, threshold, ThumbWarParams.none());
     }
 
     /**
@@ -106,24 +110,29 @@ public class JobRunner {
      * would block the request until the video finished.
      */
     @Async(AsyncConfig.JOB_EXECUTOR)
-    public void run(String jobId, String filename, String targetColor, int threshold,
+    public void run(String jobId, ResolvedVideo video, String targetColor, int threshold,
                     ThumbWarParams params) {
-        runWith(jobId, filename, targetColor, threshold,
+        runWith(jobId, video, targetColor, threshold,
                 params == null ? ThumbWarParams.none() : params);
     }
 
-    private void runWith(String jobId, String filename, String targetColor, int threshold,
+    /**
+     * The caller has already called {@code storage.acquire(video.spaceId())},
+     * so the session's folder cannot be deleted under a running job; it is
+     * released here when the job ends, whatever the outcome.
+     */
+    private void runWith(String jobId, ResolvedVideo video, String targetColor, int threshold,
                          ThumbWarParams params) {
-        log.info("Job {} starting for {}", jobId, filename);
+        log.info("Job {} starting for {}", jobId, video.filename());
         try {
-            Path output = props.resultFile(filename);
+            Path output = video.resultFile();
             Path logFile = props.jobLogFile(jobId);
             Files.createDirectories(output.getParent());
             Files.createDirectories(logFile.getParent());
 
             List<String> command = new ArrayList<>(List.of(
                     "java", "-jar", props.jarFile().toString(),
-                    props.videoFile(filename).toString(),
+                    video.file().toString(),
                     targetColor,
                     String.valueOf(threshold),
                     output.toString()));
@@ -160,8 +169,8 @@ public class JobRunner {
                 return;
             }
 
-            jobs.markDone(jobId, props.resultUrl(filename));
-            log.info("Job {} done -> {}", jobId, props.resultUrl(filename));
+            jobs.markDone(jobId, video.resultUrl());
+            log.info("Job {} done -> {}", jobId, video.resultUrl());
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -169,6 +178,8 @@ public class JobRunner {
         } catch (Exception e) {
             log.error("Job {} failed unexpectedly", jobId, e);
             fail(jobId, "Error processing video: " + e.getMessage());
+        } finally {
+            storage.release(video.spaceId());
         }
     }
 

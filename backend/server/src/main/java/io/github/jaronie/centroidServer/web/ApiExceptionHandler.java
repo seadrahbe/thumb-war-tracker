@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import io.github.jaronie.centroidServer.exception.ApiException;
 import io.github.jaronie.centroidServer.web.dto.ErrorResponse;
@@ -34,6 +35,17 @@ public class ApiExceptionHandler {
             log.warn("{} -> {}", e.getStatus(), e.getMessage());
         }
         return ResponseEntity.status(e.getStatus()).body(new ErrorResponse(e.getMessage()));
+    }
+
+    /**
+     * An upload over spring.servlet.multipart.max-file-size. Spring would
+     * answer 413 on its own, but with only "Payload Too Large" as the message.
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleTooLarge(MaxUploadSizeExceededException e) {
+        log.warn("413 -> {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                .body(new ErrorResponse("That video is too large. The limit is 1 GB."));
     }
 
     /**

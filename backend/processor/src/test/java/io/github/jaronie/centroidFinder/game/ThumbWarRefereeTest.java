@@ -1,6 +1,8 @@
 package io.github.jaronie.centroidFinder.game;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -64,4 +66,120 @@ void longMissingStretchFreezesTheHoldTimer() {
     assertEquals(GameState.P1_PINNING, r.judge(at(3.8, 190, 205)));
     assertEquals(GameState.P1_WINS,    r.judge(at(4.3, 190, 205)));
 }
+
+    // ---------- the clip ends mid-pin ----------
+
+    /** P1 visible, P2 covered: P1 is pinning (covered-only referee). */
+    private static FrameTips p2Covered(double t) {
+        return new FrameTips(t,
+                new TipResult(Player.P1, new Coordinate(300, 190), TipSource.MERGED),
+                TipResult.missing(Player.P2));
+    }
+
+    private static ThumbWarReferee coveredOnly() {
+        return new ThumbWarReferee(new ThumbWarReferee.Config(150, 40, 3.0, 12, 0.5).pinningOnlyWhenCovered());
+    }
+
+    @Test
+    void clipEndingMidPinGoesToThePinner() {
+        ThumbWarReferee r = coveredOnly();
+        assertEquals(GameState.P1_PINNING, r.judge(p2Covered(0.0)));
+        assertEquals(GameState.P1_PINNING, r.judge(p2Covered(1.5)));   // only 1.5 s of the 3
+        assertEquals(GameState.P1_WINS, r.finish(1.5));
+        assertTrue(r.endedMidPin());
+    }
+
+    @Test
+    void briefLeadingBlipAtTheEndStillCounts() {
+        // The tracker re-finds the pinned thumb on the last frames: P1 only leads.
+        ThumbWarReferee r = coveredOnly();
+        r.judge(p2Covered(0.0));
+        r.judge(p2Covered(1.0));
+        assertEquals(GameState.P1_LEADING, r.judge(at(1.1, 190, 220)));
+        assertEquals(GameState.P1_LEADING, r.judge(at(1.2, 190, 220)));
+        assertEquals(GameState.P1_WINS, r.finish(1.2));
+    }
+
+    @Test
+    void pinOlderThanTheGraceDoesNotWin() {
+        ThumbWarReferee r = coveredOnly();
+        r.judge(p2Covered(0.0));
+        r.judge(at(0.3, 190, 220));
+        assertEquals(GameState.P1_LEADING, r.judge(at(1.0, 190, 220)));  // 1.0 s since the pin
+        assertEquals(GameState.P1_LEADING, r.finish(1.0));
+        assertFalse(r.endedMidPin());
+    }
+
+    @Test
+    void pinBrokenByTheOtherPlayerDoesNotWin() {
+        ThumbWarReferee r = coveredOnly();
+        r.judge(p2Covered(0.0));
+        assertEquals(GameState.P2_LEADING, r.judge(at(0.1, 220, 190)));  // P2 back on top
+        assertEquals(GameState.P2_LEADING, r.finish(0.1));
+    }
+
+    @Test
+    void finishKeepsAnEarlierWin() {
+        ThumbWarReferee r = referee();
+        r.judge(at(0.0, 190, 205));
+        assertEquals(GameState.P1_WINS, r.judge(at(3.0, 190, 205)));
+        assertEquals(GameState.P1_WINS, r.finish(3.5));
+        assertFalse(r.endedMidPin());
+    }
+
+    // ---------- pin grace: a brief break does not restart the count ----------
+
+    /** P2 visible, P1 covered: P2 is pinning (covered-only referee). */
+    private static FrameTips p1Covered(double t) {
+        return new FrameTips(t, TipResult.missing(Player.P1),
+                new TipResult(Player.P2, new Coordinate(320, 190), TipSource.MERGED));
+    }
+
+    private static ThumbWarReferee withGrace(double grace) {
+        return new ThumbWarReferee(new ThumbWarReferee.Config(150, 40, 3.0, 12, 0.5)
+                .pinningOnlyWhenCovered().withPinGrace(grace));
+    }
+
+    /** Pins from 0.0 to 1.0, blips (both thumbs seen) at {@code blipAt}, pins again from {@code resumeAt}. */
+    private static void pinWithBlip(ThumbWarReferee r, double blipAt, double resumeAt) {
+        r.judge(p2Covered(0.0));
+        r.judge(p2Covered(1.0));
+        assertEquals(GameState.P1_LEADING, r.judge(at(blipAt, 190, 220)), "the blip is still reported");
+        r.judge(p2Covered(resumeAt));
+    }
+
+    @Test
+    void briefBreakKeepsTheCountWithGrace() {
+        ThumbWarReferee r = withGrace(0.3);
+        pinWithBlip(r, 1.1, 1.2);
+        assertEquals(GameState.P1_PINNING, r.judge(p2Covered(2.9)));
+        assertEquals(GameState.P1_WINS, r.judge(p2Covered(3.0)));      // counted from 0.0
+    }
+
+    @Test
+    void withoutGraceTheCountRestarts() {
+        ThumbWarReferee r = withGrace(0);
+        pinWithBlip(r, 1.1, 1.2);
+        assertEquals(GameState.P1_PINNING, r.judge(p2Covered(3.0)));   // counted from 1.2
+        assertEquals(GameState.P1_WINS, r.judge(p2Covered(4.2)));
+    }
+
+    @Test
+    void breakLongerThanTheGraceRestartsTheCount() {
+        ThumbWarReferee r = withGrace(0.3);
+        pinWithBlip(r, 1.1, 1.5);                                       // 0.4 s since the break
+        assertEquals(GameState.P1_PINNING, r.judge(p2Covered(3.0)));
+        assertEquals(GameState.P1_WINS, r.judge(p2Covered(4.5)));      // counted from 1.5
+    }
+
+    @Test
+    void theOtherPlayerDoesNotInheritTheCount() {
+        ThumbWarReferee r = withGrace(0.3);
+        r.judge(p2Covered(0.0));
+        r.judge(p2Covered(2.5));
+        assertEquals(GameState.P2_LEADING, r.judge(at(2.6, 220, 190)));
+        assertEquals(GameState.P2_PINNING, r.judge(p1Covered(2.7)));
+        assertEquals(GameState.P2_PINNING, r.judge(p1Covered(3.5)));   // P2's own count, from 2.7
+        assertEquals(GameState.P2_WINS, r.judge(p1Covered(5.7)));
+    }
 }

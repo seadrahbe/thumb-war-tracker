@@ -8,9 +8,9 @@ import { Alert, Button, Paper, Stack, Typography } from '@mui/material';
 export default function TipPreviewPanel({ ready, state, onRun }) {
   const t = state.tips;
   return (
-    <Paper variant="outlined" sx={{ p: 2 }} data-testid="tip-preview-panel">
+    <Paper variant="outlined" sx={{ p: 2.5 }} data-testid="tip-preview-panel">
       <Typography variant="h6" gutterBottom>
-        Preview the tips
+        Preview the thumb tips
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         Checks the two hand clicks on one frame before you process the whole video. A
@@ -23,7 +23,7 @@ export default function TipPreviewPanel({ ready, state, onRun }) {
         disabled={!ready || state.status === 'loading'}
         data-testid="preview-tips"
       >
-        {state.status === 'loading' ? 'Asking the backend...' : 'Preview tips'}
+        {state.status === 'loading' ? 'Asking the backend...' : 'Preview thumb tips'}
       </Button>
 
       {state.status === 'error' && (

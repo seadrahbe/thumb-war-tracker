@@ -20,7 +20,7 @@ class AppPropertiesTest {
         return new AppProperties(
                 Path.of("data/videos"),
                 "../processor/target/centroidFinder.jar",
-                Path.of("data/results"),
+                Path.of("data/sessions"),
                 Path.of("data/thumbnails"),
                 Path.of("data/logs"),
                 "ffmpeg");
@@ -32,7 +32,6 @@ class AppPropertiesTest {
         AppProperties p = props();
 
         assertThat(p.videoFile("a.mp4").isAbsolute()).isTrue();
-        assertThat(p.resultFile("a.mp4").isAbsolute()).isTrue();
         assertThat(p.thumbnailFile("a.mp4").isAbsolute()).isTrue();
         assertThat(p.jobLogFile("job-1").isAbsolute()).isTrue();
         assertThat(p.jarFile().isAbsolute()).isTrue();
@@ -49,27 +48,12 @@ void jarFileNormalizesParentSegments() {
 }
 
     @Test
-    @DisplayName("resultFile appends .csv, matching what the processor is told to write")
-    void resultFileAppendsCsv() {
-        assertThat(p().resultFile("intro.mp4").getFileName().toString())
-                .isEqualTo("intro.mp4.csv");
-    }
-
-    @Test
     @DisplayName("thumbnail cache keys keep the original extension, so a.mov and a.mp4 cannot collide")
     void thumbnailNamesDoNotCollideAcrossExtensions() {
         AppProperties p = p();
         assertThat(p.thumbnailFile("a.mov").getFileName().toString()).isEqualTo("a.mov.jpg");
         assertThat(p.thumbnailFile("a.mp4").getFileName().toString()).isEqualTo("a.mp4.jpg");
         assertThat(p.thumbnailFile("a.mov")).isNotEqualTo(p.thumbnailFile("a.mp4"));
-    }
-
-    @Test
-    @DisplayName("resultUrl is a URL path, not a filesystem path")
-    void resultUrlIsAUrl() {
-        // The client must never learn our directory layout. resultFile is for
-        // the subprocess; resultUrl is for the response body.
-        assertThat(p().resultUrl("intro.mp4")).isEqualTo("/results/intro.mp4.csv");
     }
 
     @Test

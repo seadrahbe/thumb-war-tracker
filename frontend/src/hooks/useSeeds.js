@@ -1,51 +1,28 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 /**
- * The two seed clicks. The first click is P1, the second is P2, and after that
- * nothing more is picked until reset. Each click also asks /sample for the
- * color under it, so the user sees what skin tone they marked.
- *
- * The seed is stored immediately and the color arrives later; if the user
- * resets while a lookup is in flight, the late answer is ignored. One instance
- * per video: mount the component that calls this with key={filename}.
+ * The two seed clicks, one on each player's hand, in either order. Once both
+ * are in, the hand further left is P1 and the other P2, since the tracker
+ * needs P1 on the left (it grows P1's hand from the left edge of the frame,
+ * where that player's arm comes in). After two clicks nothing more is picked
+ * until reset. One instance per video: mount the component that calls this
+ * with key={filename}.
  */
-export function useSeeds(filename) {
+export function useSeeds() {
   const [seeds, setSeeds] = useState({ p1: null, p2: null });
-  const [colors, setColors] = useState({ p1: null, p2: null });
-  const [error, setError] = useState(null);
-  const generation = useRef(0);
 
   const next = !seeds.p1 ? 'p1' : !seeds.p2 ? 'p2' : null;
 
-  const pick = useCallback(
-    async (point) => {
-      if (!next) return;
-      const who = next;
-      const gen = generation.current;
-      setSeeds((s) => ({ ...s, [who]: point }));
-      setError(null);
-      try {
-        const color = await fetchSampleColor(filename, point.x, point.y);
-        if (gen === generation.current) setColors((c) => ({ ...c, [who]: color }));
-      } catch (e) {
-        if (gen === generation.current) setError(e.message);
-      }
-    },
-    [filename, next]
-  );
-
-  /** Exchanges P1 and P2, colors included, for when the clicks came in the wrong order. */
-  const swap = useCallback(() => {
-    setSeeds((s) => ({ p1: s.p2, p2: s.p1 }));
-    setColors((c) => ({ p1: c.p2, p2: c.p1 }));
+  const pick = useCallback((point) => {
+    setSeeds((s) => {
+      if (!s.p1) return { p1: point, p2: null };
+      if (s.p2) return s;
+      // The second click: order the two so the left hand is P1.
+      return point.x < s.p1.x ? { p1: point, p2: s.p1 } : { p1: s.p1, p2: point };
+    });
   }, []);
 
-  const reset = useCallback(() => {
-    generation.current += 1;
-    setSeeds({ p1: null, p2: null });
-    setColors({ p1: null, p2: null });
-    setError(null);
-  }, []);
+  const reset = useCallback(() => setSeeds({ p1: null, p2: null }), []);
 
-  return { seeds, colors, next, error, pick, swap, reset };
+  return { seeds, next, pick, reset };
 }

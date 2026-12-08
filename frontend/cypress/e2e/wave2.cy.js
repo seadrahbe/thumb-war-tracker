@@ -1,6 +1,7 @@
 /**
  * Wave 2/3 UI: seed picker, seed order, game settings, tip preview, and a
- * finished job's verdict and chart.
+ * finished job's verdict and chart. The page has no color detector: seeds
+ * are just points, and every job is a thumb-war run.
  *
  * Same approach as app.cy.js: every backend call is stubbed with cy.intercept,
  * so nothing here needs the Java server, and mock mode must be OFF (the
@@ -49,13 +50,8 @@ function stubCommon() {
   }).as('thumbnail');
 }
 
-function stubSample(color = 'FFA200') {
-  cy.intercept('GET', `/sample/${VIDEO}*`, { statusCode: 200, body: { color } }).as('sample');
-}
-
 function openPreview() {
   stubCommon();
-  stubSample();
   cy.visit(`/preview/${VIDEO}`);
   cy.wait('@thumbnail');
 }
@@ -63,8 +59,7 @@ function openPreview() {
 describe('seed picker', () => {
   beforeEach(openPreview);
 
-  it('starts in crop mode, so existing behavior is unchanged', () => {
-    cy.get('[data-testid=crop-surface]').should('exist');
+  it('takes no clicks on the frame until "Mark players"', () => {
     cy.get('[data-testid=seed-surface]').should('not.exist');
   });
 
@@ -73,7 +68,7 @@ describe('seed picker', () => {
     cy.get('[data-testid=seed-panel]').should('contain', 'P1 is the player on the left');
   });
 
-  it('places P1 then P2, then hands the surface back to cropping', () => {
+  it('places P1 then P2, then stops taking clicks', () => {
     cy.get('[data-testid=mark-players]').click();
     cy.get('[data-testid=seed-surface]').should('exist');
 
@@ -85,46 +80,25 @@ describe('seed picker', () => {
     cy.get('[data-testid=seed-row-p2]').should('not.contain', 'not set');
 
     cy.get('[data-testid=seed-surface]').should('not.exist');
-    cy.get('[data-testid=crop-surface]').should('exist');
   });
 
-  it('asks /sample for the clicked pixel, in frame coordinates', () => {
+  it('places the seed where clicked, in frame pixels', () => {
     cy.get('[data-testid=mark-players]').click();
     clickFramePoint('[data-testid=seed-surface]', LEFT.x, LEFT.y);
 
-    cy.wait('@sample').its('request.query').then((q) => {
+    cy.get('[data-testid=seed-row-p1] code').invoke('text').then((text) => {
+      const [x, y] = text.split(',').map((v) => Number(v.trim()));
       // Rounding in the pointer-to-pixel conversion can move it by one.
-      expect(Number(q.x)).to.be.closeTo(LEFT.x, 1);
-      expect(Number(q.y)).to.be.closeTo(LEFT.y, 1);
+      expect(x).to.be.closeTo(LEFT.x, 1);
+      expect(y).to.be.closeTo(LEFT.y, 1);
     });
   });
 
-  it('shows the sampled color, and "Use as target color" copies it to the picker', () => {
-    cy.get('[data-testid=mark-players]').click();
-    clickFramePoint('[data-testid=seed-surface]', LEFT.x, LEFT.y);
-
-    cy.get('[data-testid=seed-row-p1]').should('contain', 'FFA200');
-    cy.get('[data-testid=seed-row-p1]').contains('button', 'Use as target color').click();
-    cy.get('[data-testid=color-picker]').should('have.value', '#ffa200');
-  });
-
-  it('keeps the seed and warns when /sample fails', () => {
-    cy.intercept('GET', `/sample/${VIDEO}*`, {
-      statusCode: 400,
-      body: { error: 'x and y must be inside the frame (320x240)' },
-    });
-    cy.get('[data-testid=mark-players]').click();
-    clickFramePoint('[data-testid=seed-surface]', LEFT.x, LEFT.y);
-
-    cy.get('[data-testid=seed-p1]').should('exist');
-    cy.get('[data-testid=seed-panel]').should('contain', 'Could not read the color');
-  });
-
-  it('draws the markers on both images, and Reset clears them', () => {
+  it('draws the markers on the frame, and Reset clears them', () => {
     placeSeeds(LEFT, RIGHT);
 
-    cy.get('[data-testid=seed-p1]').should('have.length', 2); // original + binarized
-    cy.get('[data-testid=seed-p2]').should('have.length', 2);
+    cy.get('[data-testid=seed-p1]').should('have.length', 1);
+    cy.get('[data-testid=seed-p2]').should('have.length', 1);
 
     cy.contains('button', 'Reset seeds').click();
     cy.get('[data-testid=seed-p1]').should('not.exist');
@@ -136,21 +110,41 @@ describe('seed picker', () => {
 describe('seed order', () => {
   beforeEach(openPreview);
 
-  it('accepts P1 on the left', () => {
+  it('makes the left hand P1 when it is clicked first', () => {
     placeSeeds(LEFT, RIGHT);
-    cy.get('[data-testid=seed-order-warning]').should('not.exist');
+    cy.get('[data-testid=seed-row-p1] code').invoke('text').then((t) => {
+      expect(Number(t.split(',')[0])).to.be.closeTo(LEFT.x, 1);
+    });
+    cy.get('[data-testid=seed-row-p2] code').invoke('text').then((t) => {
+      expect(Number(t.split(',')[0])).to.be.closeTo(RIGHT.x, 1);
+    });
     cy.get('[data-testid=process-button]').should('not.be.disabled');
   });
 
-  it('warns when P1 is on the right, blocks Process, and Swap fixes it', () => {
+  it('still makes the left hand P1 when the right hand is clicked first', () => {
     placeSeeds(RIGHT, LEFT);
-    cy.get('[data-testid=seed-order-warning]').should('be.visible');
-    cy.get('[data-testid=process-button]').should('be.disabled');
-    cy.get('[data-testid=blocked-reason]').should('contain', 'Swap the seeds');
-
-    cy.get('[data-testid=swap-seeds]').click();
-    cy.get('[data-testid=seed-order-warning]').should('not.exist');
+    cy.get('[data-testid=seed-row-p1] code').invoke('text').then((t) => {
+      expect(Number(t.split(',')[0])).to.be.closeTo(LEFT.x, 1);
+    });
+    cy.get('[data-testid=seed-row-p2] code').invoke('text').then((t) => {
+      expect(Number(t.split(',')[0])).to.be.closeTo(RIGHT.x, 1);
+    });
+    cy.contains('Swap').should('not.exist');
     cy.get('[data-testid=process-button]').should('not.be.disabled');
+  });
+
+  it('sends the left hand as P1 to the server', () => {
+    cy.intercept('POST', `/process/${VIDEO}*`, (req) => {
+      const [p1x] = req.query.p1Seed.split(',').map(Number);
+      const [p2x] = req.query.p2Seed.split(',').map(Number);
+      expect(p1x).to.be.lessThan(p2x);
+      req.reply({ statusCode: 202, body: { jobId: 'job-o' } });
+    }).as('submit');
+    cy.intercept('GET', '/process/job-o/status', { statusCode: 200, body: { status: 'processing' } });
+
+    placeSeeds(RIGHT, LEFT);
+    cy.get('[data-testid=process-button]').click();
+    cy.wait('@submit');
   });
 });
 
@@ -189,21 +183,13 @@ describe('game settings and job parameters', () => {
     cy.wait('@submit');
   });
 
-  it('sends none of it without seeds: the single-target job is unchanged', () => {
-    cy.intercept('POST', `/process/${VIDEO}*`, (req) => {
-      expect(req.query).to.have.property('targetColor');
-      expect(req.query).to.have.property('threshold');
-      expect(req.query).to.not.have.property('p1Seed');
-      expect(req.query).to.not.have.property('pinHold');
-      req.reply({ statusCode: 202, body: { jobId: 'job-3' } });
-    }).as('submit');
-
-    setReactInput('[data-testid=pin-hold] input', '4'); // set, but no seeds to go with it
-    cy.get('[data-testid=process-button]').click();
-    cy.wait('@submit');
+  it('blocks Process until both players are marked', () => {
+    cy.get('[data-testid=process-button]').should('be.disabled');
+    cy.get('[data-testid=blocked-reason]').should('contain', 'Mark both players');
   });
 
   it('blocks Process while a setting is invalid', () => {
+    placeSeeds(LEFT, RIGHT);
     setReactInput('[data-testid=pin-hold] input', '0');
     cy.get('[data-testid=game-settings]').should('contain', 'greater than 0');
     cy.get('[data-testid=process-button]').should('be.disabled');
@@ -265,9 +251,9 @@ describe('finished job: verdict and chart', () => {
     cy.intercept('POST', `/process/${VIDEO}*`, { statusCode: 202, body: { jobId: 'job-1' } });
     cy.intercept('GET', '/process/job-1/status', {
       statusCode: 200,
-      body: { status: 'done', result: `/results/${VIDEO}.csv` },
+      body: { status: 'done', result: `/api/results/${VIDEO}.csv` },
     });
-    cy.intercept('GET', `/results/${VIDEO}.csv`, {
+    cy.intercept('GET', `/api/results/${VIDEO}.csv`, {
       statusCode: 200,
       headers: { 'content-type': 'text/csv' },
       fixture: 'sample-tracks.csv',
@@ -275,6 +261,7 @@ describe('finished job: verdict and chart', () => {
 
     cy.visit(`/preview/${VIDEO}`);
     cy.wait('@thumbnail');
+    placeSeeds(LEFT, RIGHT);
     cy.get('[data-testid=process-button]').click();
     cy.wait('@csv');
   });
@@ -283,14 +270,9 @@ describe('finished job: verdict and chart', () => {
     cy.get('[data-testid=verdict]').should('contain', 'P2 wins at');
   });
 
-  it('draws the track chart', () => {
-    cy.get('[data-testid=track-chart]').should('exist');
-  });
-
-  it('renders MERGED, PREDICTED and MISSING stretches distinctly', () => {
-    cy.get('[data-testid=track-chart] polyline[data-src="MERGED"]').should('exist');
-    cy.get('[data-testid=track-chart] polyline[data-src="PREDICTED"]').should('exist');
-    cy.get('[data-testid^=missing-]').should('exist');
+  it('shows no chart', () => {
+    cy.get('[data-testid=verdict]').should('exist');
+    cy.get('[data-testid=track-chart]').should('not.exist');
   });
 
   it('"Start another" clears the finished job', () => {
@@ -306,9 +288,9 @@ describe('finished job with an old-format CSV', () => {
     cy.intercept('POST', `/process/${VIDEO}*`, { statusCode: 202, body: { jobId: 'job-2' } });
     cy.intercept('GET', '/process/job-2/status', {
       statusCode: 200,
-      body: { status: 'done', result: `/results/${VIDEO}.csv` },
+      body: { status: 'done', result: `/api/results/${VIDEO}.csv` },
     });
-    cy.intercept('GET', `/results/${VIDEO}.csv`, {
+    cy.intercept('GET', `/api/results/${VIDEO}.csv`, {
       statusCode: 200,
       headers: { 'content-type': 'text/csv' },
       body: 'seconds,x,y\n0.000,10,20\n',
@@ -316,6 +298,7 @@ describe('finished job with an old-format CSV', () => {
 
     cy.visit(`/preview/${VIDEO}`);
     cy.wait('@thumbnail');
+    placeSeeds(LEFT, RIGHT);
     cy.get('[data-testid=process-button]').click();
     cy.wait('@csv');
 
@@ -323,5 +306,79 @@ describe('finished job with an old-format CSV', () => {
     cy.get('[data-testid=csv-link]').should('exist'); // the download still works
     cy.get('.MuiAlert-root').should('contain', 'Unexpected CSV header');
     cy.get('[data-testid=track-chart]').should('not.exist');
+  });
+});
+
+describe('replay of the decided game', () => {
+  /** A one-second game: P1 pins from 0.0s and the referee calls it at 1.0s. */
+  const QUICK_WIN = [
+    'seconds,p1x,p1y,p1src,p2x,p2y,p2src,state',
+    ...[0, 0.2, 0.4, 0.6, 0.8].map((t) => `${t.toFixed(3)},100,100,MERGED,-1,-1,MISSING,P1_PINNING`),
+    '1.000,100,100,MERGED,-1,-1,MISSING,P1_WINS',
+    '1.200,100,100,MERGED,-1,-1,MISSING,P1_WINS',
+  ].join('\n');
+
+  function finishJob(csv) {
+    stubCommon();
+    // ",null" sends the fixture as raw bytes; see stubMedia in app.cy.js.
+    // Accept-Ranges matters: without it Chrome treats the video as not
+    // seekable, and freezing on the deciding frame needs a seek.
+    cy.intercept('GET', `/api/media/${VIDEO}`, {
+      statusCode: 200,
+      headers: { 'content-type': 'video/mp4', 'accept-ranges': 'bytes' },
+      fixture: 'testclip.mp4,null',
+    });
+    cy.intercept('POST', `/process/${VIDEO}*`, { statusCode: 202, body: { jobId: 'job-r' } });
+    cy.intercept('GET', '/process/job-r/status', {
+      statusCode: 200,
+      body: { status: 'done', result: `/api/results/${VIDEO}.csv` },
+    });
+    cy.intercept('GET', `/api/results/${VIDEO}.csv`, {
+      statusCode: 200,
+      headers: { 'content-type': 'text/csv' },
+      body: csv,
+    }).as('csv');
+
+    cy.visit(`/preview/${VIDEO}`);
+    cy.wait('@thumbnail');
+    placeSeeds(LEFT, RIGHT);
+    cy.get('[data-testid=process-button]').click();
+    cy.wait('@csv');
+  }
+
+  it('plays to the deciding frame, freezes there, and names the winner', () => {
+    finishJob(QUICK_WIN);
+
+    cy.get('[data-testid=winner-banner]', { timeout: 10000 }).should('contain', 'P1 wins');
+    cy.get('[data-testid=winner-banner]').should('contain', 'Decided at 1.00s');
+    cy.get('[data-testid=replay-video]').should(($v) => {
+      expect($v[0].paused).to.eq(true);
+      expect($v[0].currentTime).to.be.closeTo(1.0, 0.01);
+    });
+  });
+
+  it('"Watch again" replays from the start and stops at the same frame', () => {
+    finishJob(QUICK_WIN);
+    cy.get('[data-testid=winner-banner]', { timeout: 10000 }).should('exist');
+
+    cy.get('[data-testid=watch-again]').click();
+    cy.get('[data-testid=winner-banner]').should('not.exist');
+    cy.get('[data-testid=winner-banner]', { timeout: 10000 }).should('contain', 'P1 wins');
+    cy.get('[data-testid=replay-video]').should(($v) => {
+      expect($v[0].currentTime).to.be.closeTo(1.0, 0.01);
+    });
+  });
+
+  it('"Watch the rest" plays on past the deciding frame', () => {
+    finishJob(QUICK_WIN);
+    cy.get('[data-testid=watch-rest]', { timeout: 10000 }).click();
+    cy.get('[data-testid=replay-video]', { timeout: 10000 }).should(($v) => {
+      expect($v[0].currentTime).to.be.greaterThan(1.5);
+    });
+  });
+
+  it('with no winner, plays to the end and says so', () => {
+    finishJob(['seconds,p1x,p1y,p1src,p2x,p2y,p2src,state', '0.000,1,1,SPLIT,2,2,SPLIT,NEUTRAL'].join('\n'));
+    cy.get('[data-testid=winner-banner]', { timeout: 10000 }).should('contain', 'No winner');
   });
 });

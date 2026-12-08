@@ -66,7 +66,8 @@ public class VideoLibraryService {
         }
     }
 
-    private static boolean looksLikeVideo(String filename) {
+    /** Whether the name has one of the video extensions the library lists. */
+    public static boolean looksLikeVideo(String filename) {
         String lower = filename.toLowerCase(Locale.ROOT);
         return VIDEO_EXTENSIONS.stream().anyMatch(lower::endsWith);
     }

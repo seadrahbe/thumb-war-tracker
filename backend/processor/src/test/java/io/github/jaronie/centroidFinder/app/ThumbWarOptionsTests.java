@@ -57,6 +57,17 @@ public class ThumbWarOptionsTests {
     }
 
     @Test
+    public void seedsGivenRightToLeftAreReorderedSoP1IsLeft() {
+        ThumbWarOptions o = parse("c.mp4", "B5825F", "80",
+                "--seed=P1:730,1190", "--seed=P2:150,1030");
+
+        assertEquals(150, o.p1Seed().x());
+        assertEquals(1030, o.p1Seed().y());
+        assertEquals(730, o.p2Seed().x());
+        assertEquals(1190, o.p2Seed().y());
+    }
+
+    @Test
     public void rejectsMalformedSeeds() {
         assertTrue(errorFrom("c.mp4", "B5825F", "80", "--seed=210,215", "--seed=P2:1,2")
                 .contains("player and a point"));

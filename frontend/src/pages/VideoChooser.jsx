@@ -1,23 +1,31 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { List, ListItemButton, ListItemText, Typography } from '@mui/material';
+import { Paper, Typography } from '@mui/material';
+import { fetchVideos } from '../api.js';
 import withStatus from '../hocs/withStatus.jsx';
+import PageHeader from '../components/PageHeader.jsx';
+import VideoCard from '../components/VideoCard.jsx';
+import VideoGrid from '../components/VideoGrid.jsx';
 
 function VideoList({ videos }) {
-  if (videos.length === 0) return <Typography>No videos found.</Typography>;
+  if (videos.length === 0) {
+    return (
+      <Paper variant="outlined" sx={{ p: 6, textAlign: 'center' }}>
+        <Typography>No videos found.</Typography>
+      </Paper>
+    );
+  }
   return (
-    <List>
+    <VideoGrid>
       {videos.map((name) => (
-        <ListItemButton key={name} component={Link} to={`/preview/${encodeURIComponent(name)}`}>
-          <ListItemText primary={name} />
-        </ListItemButton>
+        <VideoCard key={name} filename={name} />
       ))}
-    </List>
+    </VideoGrid>
   );
 }
 
 const VideoListWithStatus = withStatus(VideoList);
 
+/** The shared sample videos. Uploads are private to their session and are not listed here. */
 export default function VideoChooser() {
   const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -36,7 +44,11 @@ export default function VideoChooser() {
 
   return (
     <>
-      <Typography variant="h4" gutterBottom>Choose a video</Typography>
+      <PageHeader
+        eyebrow="Library"
+        title="All videos"
+        subtitle="Sample videos anyone can use. Pick one to mark the players and run the tracker. Your own uploads are private and live on the My uploads tab."
+      />
       <VideoListWithStatus videos={videos} loading={loading} error={error} />
     </>
   );

@@ -409,7 +409,17 @@ GET  /thumbnail/{filename}             (exists)
 POST /process/{filename}               (gains parameters)
 GET  /process/{jobId}/status           (exists)
 GET  /sample/{filename}?x=X&y=Y        (new — the RRGGBB at that pixel)
+GET  /preview/{filename}?p1Seed=X,Y&p2Seed=X,Y[&frame=N]   (new — one frame's tips)
 ```
+
+`GET /preview` runs the jar's `--preview-frame=N` mode (N defaults to 0) and
+returns its JSON: `{frame, seconds, merged, p1: {found, x, y, src}, p2: {...}}`.
+A covered thumb is `{found: false, src: "MISSING"}`. Bad seeds, a bad frame or
+an unknown video are a 400 with `{error}`, before the jar is started. A frame
+the tracker could not produce (past the end, for example) is a 422 with the
+jar's `{frame, error}`. A jar that crashes or prints no JSON is a 500. It is
+synchronous, with a two-minute limit, since the tracker must follow the hands
+through every frame before N.
 
 New `POST /process` parameters. Sending both seeds makes it a thumb-war run;
 sending neither keeps the old single-colour run. The seeds are clicks on each
@@ -584,9 +594,9 @@ That is the hardest case we care about; if it holds, the approach is sound.
 - [x] `JobRunner` — pass the new flags through
 
 **Jaron:** the parameters, the preview endpoint, and the tests.
-- [ ] `GET /preview/{filename}?p1Seed=&p2Seed=&crop=&tipRadius=&minSize=` —
+- [x] `GET /preview/{filename}?p1Seed=&p2Seed=[&frame=]` —
       invokes the jar's `--preview-frame` mode and returns the two tips as JSON.
-      Tune `tipRadius` and `minSize` against a real frame with it
+      (crop, tipRadius and minSize were dropped: the hand tracker ignores them.)
 - [x] `ProcessController` — accept and validate the new parameters, keeping the
       existing property that every possible 400 is checked *before* a job id is
       minted

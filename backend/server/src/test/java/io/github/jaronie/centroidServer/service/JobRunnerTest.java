@@ -1,6 +1,9 @@
 package io.github.jaronie.centroidServer.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaronie.centroidServer.config.AppProperties;
+import io.github.jaronie.centroidServer.storage.ResolvedVideo;
+import io.github.jaronie.centroidServer.storage.SessionStorage;
 import io.github.jaronie.centroidServer.model.Job;
 import io.github.jaronie.centroidServer.model.JobStatus;
 import io.github.jaronie.centroidServer.support.TestEnv;
@@ -40,6 +45,7 @@ class JobRunnerTest {
     private Path resultsDir;
     private Path logsDir;
     private JobService jobs;
+    private SessionStorage storage;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -47,6 +53,7 @@ class JobRunnerTest {
         resultsDir = tmp.resolve("results");
         logsDir = tmp.resolve("logs");
         jobs = new JobService();
+        storage = mock(SessionStorage.class);
     }
 
     /** Skips the test when the processor jar has not been built. */
@@ -61,8 +68,14 @@ class JobRunnerTest {
 
     private JobRunner runner(String jarPath) {
         return new JobRunner(
-                new AppProperties(videosDir, jarPath, resultsDir, tmp.resolve("thumbs"), logsDir, "ffmpeg"),
-                jobs);
+                new AppProperties(videosDir, jarPath, tmp.resolve("sessions"), tmp.resolve("thumbs"), logsDir, "ffmpeg"),
+                jobs, storage);
+    }
+
+    /** The name resolved as a sample video whose result goes to resultsDir. */
+    private ResolvedVideo video(String name) {
+        return new ResolvedVideo(name, videosDir.resolve(name), tmp.resolve("thumbs").resolve(name + ".jpg"),
+                resultsDir.resolve(name + ".csv"), "/api/results/" + name + ".csv", "space-1", false);
     }
 
     @Test
@@ -71,11 +84,11 @@ class JobRunnerTest {
         copyClipAs("clip.mp4");
         Job job = jobs.create();
 
-        runner(realJar()).run(job.id(), "clip.mp4", "FF0000", 100);
+        runner(realJar()).run(job.id(), video("clip.mp4"), "FF0000", 100);
 
         Job finished = jobs.find(job.id()).orElseThrow();
         assertThat(finished.status()).isEqualTo(JobStatus.DONE);
-        assertThat(finished.resultUrl()).isEqualTo("/results/clip.mp4.csv");
+        assertThat(finished.resultUrl()).isEqualTo("/api/results/clip.mp4.csv");
         assertThat(finished.errorMessage()).isNull();
 
         Path csv = resultsDir.resolve("clip.mp4.csv");
@@ -93,10 +106,24 @@ class JobRunnerTest {
         copyClipAs("clip.mp4");
         Job job = jobs.create();
 
-        runner(realJar()).run(job.id(), "clip.mp4", "FF0000", 100);
+        runner(realJar()).run(job.id(), video("clip.mp4"), "FF0000", 100);
 
         String url = jobs.find(job.id()).orElseThrow().resultUrl();
-        assertThat(url).startsWith("/results/").doesNotContain(tmp.toString());
+        assertThat(url).startsWith("/api/results/").doesNotContain(tmp.toString());
+    }
+
+    @Test
+    @DisplayName("the session's folder is released when the job ends, success or failure")
+    void releasesTheFolder() throws IOException {
+        copyClipAs("clip.mp4");
+        Files.writeString(videosDir.resolve("broken.mp4"), "not a video");
+
+        runner(realJar()).run(jobs.create().id(), video("clip.mp4"), "FF0000", 100);
+        runner(realJar()).run(jobs.create().id(), video("broken.mp4"), "FF0000", 100);
+        runner(tmp.resolve("no-such.jar").toString())
+                .run(jobs.create().id(), video("clip.mp4"), "FF0000", 100);
+
+        verify(storage, times(3)).release("space-1");
     }
 
     @Test
@@ -105,7 +132,7 @@ class JobRunnerTest {
         copyClipAs("clip.mp4");
         Job job = jobs.create();
 
-        runner(realJar()).run(job.id(), "clip.mp4", "FF0000", 100);
+        runner(realJar()).run(job.id(), video("clip.mp4"), "FF0000", 100);
 
         assertThat(logsDir.resolve(job.id() + ".log")).exists();
     }
@@ -121,7 +148,7 @@ class JobRunnerTest {
         Files.writeString(videosDir.resolve("broken.mp4"), "this is not a video");
         Job job = jobs.create();
 
-        runner(realJar()).run(job.id(), "broken.mp4", "FF0000", 100);
+        runner(realJar()).run(job.id(), video("broken.mp4"), "FF0000", 100);
 
         Job finished = jobs.find(job.id()).orElseThrow();
         assertThat(finished.status()).isEqualTo(JobStatus.ERROR);
@@ -136,7 +163,7 @@ class JobRunnerTest {
         copyClipAs("clip.mp4");
         Job job = jobs.create();
 
-        runner(tmp.resolve("no-such.jar").toString()).run(job.id(), "clip.mp4", "FF0000", 100);
+        runner(tmp.resolve("no-such.jar").toString()).run(job.id(), video("clip.mp4"), "FF0000", 100);
 
         // An exception escaping an @Async void method has no caller to receive
         // it, so the job would sit in "processing" forever. It must be caught
@@ -155,7 +182,7 @@ class JobRunnerTest {
                 { realJar(), "broken.mp4" },
                 { tmp.resolve("missing.jar").toString(), "broken.mp4" } }) {
             Job job = jobs.create();
-            runner(scenario[0]).run(job.id(), scenario[1], "FF0000", 100);
+            runner(scenario[0]).run(job.id(), video(scenario[1]), "FF0000", 100);
             assertThat(jobs.find(job.id()).orElseThrow().status())
                     .as("scenario %s", scenario[0])
                     .isNotEqualTo(JobStatus.PROCESSING);

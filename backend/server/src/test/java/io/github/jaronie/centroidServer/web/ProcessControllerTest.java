@@ -30,7 +30,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import io.github.jaronie.centroidServer.model.Job;
 import io.github.jaronie.centroidServer.service.JobRunner;
 import io.github.jaronie.centroidServer.service.JobService;
-import io.github.jaronie.centroidServer.service.VideoLibraryService;
+import io.github.jaronie.centroidServer.storage.ResolvedVideo;
+import io.github.jaronie.centroidServer.storage.SessionStorage;
+import java.nio.file.Path;
+import io.github.jaronie.centroidServer.exception.ApiException;
 
 /**
  * The most valuable test class in the suite. It pins the two things that are
@@ -43,11 +46,16 @@ class ProcessControllerTest {
 
     private static final String ID = "11111111-2222-3333-4444-555555555555";
 
+    private static final ResolvedVideo CLIP = new ResolvedVideo("clip.mp4",
+            Path.of("/videos/clip.mp4"), Path.of("/thumbs/clip.mp4.jpg"),
+            Path.of("/sessions/space-1/results/clip.mp4.csv"), "/api/results/clip.mp4.csv",
+            "space-1", false);
+
     @Autowired
     MockMvc mvc;
 
     @MockitoBean
-    VideoLibraryService library;
+    SessionStorage storage;
     @MockitoBean
     JobService jobs;
     @MockitoBean
@@ -55,7 +63,7 @@ class ProcessControllerTest {
 
     @BeforeEach
     void setUp() {
-        given(library.isKnownVideo("clip.mp4")).willReturn(true);
+        given(storage.require(any(), eq("clip.mp4"))).willReturn(CLIP);
         given(jobs.create()).willReturn(Job.processing(ID));
     }
 
@@ -71,7 +79,7 @@ class ProcessControllerTest {
                 .andExpect(jsonPath("$.jobId").value(ID));
 
         // 202 means "taken, not finished". The threshold must arrive as an int.
-        verify(runner).run(ID, "clip.mp4", "FF0000", 100);
+        verify(runner).run(ID, CLIP, "FF0000", 100);
     }
 
     @Test
@@ -181,7 +189,8 @@ class ProcessControllerTest {
     @Test
     @DisplayName("a filename not in the library is rejected")
     void unknownVideoRejected() throws Exception {
-        given(library.isKnownVideo("ghost.mp4")).willReturn(false);
+        given(storage.require(any(), eq("ghost.mp4")))
+                .willThrow(ApiException.badRequest("Unknown video: ghost.mp4"));
 
         mvc.perform(post("/process/ghost.mp4")
                         .param("targetColor", "FF0000")
@@ -207,14 +216,14 @@ class ProcessControllerTest {
                 .andExpect(jsonPath("$.jobId").value(ID));
 
         ArgumentCaptor<JobRunner.ThumbWarParams> params = ArgumentCaptor.forClass(JobRunner.ThumbWarParams.class);
-        verify(runner).run(eq(ID), eq("clip.mp4"), eq("C08060"), eq(60), params.capture());
+        verify(runner).run(eq(ID), eq(CLIP), eq("C08060"), eq(60), params.capture());
         assertThat(params.getValue().p1Seed()).isEqualTo("146,1028");
         assertThat(params.getValue().p2Seed()).isEqualTo("738,1192");
         assertThat(params.getValue().pinHold()).isEqualTo(2.5);
         assertThat(params.getValue().start()).isEqualTo(1.0);
         assertThat(params.getValue().end()).isEqualTo(9.5);
         assertThat(params.getValue().crop()).isNull();
-        verify(runner, never()).run(anyString(), anyString(), anyString(), anyInt());
+        verify(runner, never()).run(anyString(), any(ResolvedVideo.class), anyString(), anyInt());
     }
 
     @Test
@@ -225,8 +234,8 @@ class ProcessControllerTest {
                         .param("threshold", "100"))
                 .andExpect(status().isAccepted());
 
-        verify(runner).run(ID, "clip.mp4", "FF0000", 100);
-        verify(runner, never()).run(anyString(), anyString(), anyString(), anyInt(), any());
+        verify(runner).run(ID, CLIP, "FF0000", 100);
+        verify(runner, never()).run(anyString(), any(ResolvedVideo.class), anyString(), anyInt(), any());
     }
 
     @Test
@@ -258,8 +267,8 @@ class ProcessControllerTest {
         }
 
         verify(jobs, never()).create();
-        verify(runner, never()).run(anyString(), anyString(), anyString(), anyInt(), any());
-        verify(runner, never()).run(anyString(), anyString(), anyString(), anyInt());
+        verify(runner, never()).run(anyString(), any(ResolvedVideo.class), anyString(), anyInt(), any());
+        verify(runner, never()).run(anyString(), any(ResolvedVideo.class), anyString(), anyInt());
     }
 
     // ---------- the ordering constraint ----------
@@ -278,14 +287,14 @@ class ProcessControllerTest {
                 .andExpect(status().isBadRequest());
 
         verify(jobs, never()).create();
-        verify(runner, never()).run(anyString(), anyString(), anyString(), anyInt());
+        verify(runner, never()).run(anyString(), any(ResolvedVideo.class), anyString(), anyInt());
     }
 
     @Test
     @DisplayName("a saturated executor is a 500 'Error starting job', and the job is marked failed")
     void rejectedExecutionBecomes500() throws Exception {
         willThrow(new RejectedExecutionException("pool full"))
-                .given(runner).run(anyString(), anyString(), anyString(), anyInt());
+                .given(runner).run(anyString(), any(ResolvedVideo.class), anyString(), anyInt());
 
         mvc.perform(post("/process/clip.mp4")
                         .param("targetColor", "FF0000")
@@ -294,6 +303,21 @@ class ProcessControllerTest {
                 .andExpect(jsonPath("$.error").value("Error starting job"));
 
         verify(jobs).markFailed(ID, "Error starting job");
+        // The folder hold taken for the job is given back, since no job will release it.
+        verify(storage).acquire("space-1");
+        verify(storage).release("space-1");
+    }
+
+    @Test
+    @DisplayName("a started job holds the session's folder; the runner lets go when it ends")
+    void startedJobHoldsTheFolder() throws Exception {
+        mvc.perform(post("/process/clip.mp4")
+                        .param("targetColor", "FF0000")
+                        .param("threshold", "100"))
+                .andExpect(status().isAccepted());
+
+        verify(storage).acquire("space-1");
+        verify(storage, never()).release(anyString());
     }
 
     // ---------- the status endpoint: all three shapes ----------
@@ -313,12 +337,12 @@ class ProcessControllerTest {
     @Test
     @DisplayName("done -> status plus result, with no error key")
     void doneShape() throws Exception {
-        given(jobs.find(ID)).willReturn(Optional.of(Job.processing(ID).done("/results/clip.mp4.csv")));
+        given(jobs.find(ID)).willReturn(Optional.of(Job.processing(ID).done("/api/results/clip.mp4.csv")));
 
         mvc.perform(get("/process/{id}/status", ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("done"))
-                .andExpect(jsonPath("$.result").value("/results/clip.mp4.csv"))
+                .andExpect(jsonPath("$.result").value("/api/results/clip.mp4.csv"))
                 .andExpect(jsonPath("$.error").doesNotExist());
     }
 
@@ -353,6 +377,6 @@ class ProcessControllerTest {
         mvc.perform(get("/process/{id}/status", ID)).andExpect(status().isOk());
 
         verify(jobs, never()).create();
-        verify(runner, never()).run(anyString(), anyString(), anyString(), anyInt());
+        verify(runner, never()).run(anyString(), any(ResolvedVideo.class), anyString(), anyInt());
     }
 }

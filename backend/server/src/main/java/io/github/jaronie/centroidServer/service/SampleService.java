@@ -1,6 +1,7 @@
 package io.github.jaronie.centroidServer.service;
 
 import io.github.jaronie.centroidServer.exception.ApiException;
+import io.github.jaronie.centroidServer.storage.ResolvedVideo;
 import org.springframework.stereotype.Service;
 
 import javax.imageio.ImageIO;
@@ -13,23 +14,19 @@ public class SampleService {
 
     private static final String THUMBNAIL_ERROR = "Error generating thumbnail";
 
-    private final VideoLibraryService library;
     private final ThumbnailService thumbnails;
 
-    public SampleService(VideoLibraryService library, ThumbnailService thumbnails) {
-        this.library = library;
+    public SampleService(ThumbnailService thumbnails) {
         this.thumbnails = thumbnails;
     }
 
-    /** Returns the color at (x, y) of the video's first frame as RRGGBB, no '#'. */
-    public String colorAt(String filename, int x, int y) {
-        // A name that isn't in the library is the caller's mistake, not ours.
-        if (!library.isKnownVideo(filename)) {
-            throw ApiException.badRequest("Unknown video: " + filename);
-        }
-
+    /**
+     * Returns the color at (x, y) of the video's first frame as RRGGBB, no '#'.
+     * The caller has resolved the name; an unknown one is already a 400.
+     */
+    public String colorAt(ResolvedVideo video, int x, int y) {
         // ffmpeg failures and the like still throw the 500 here.
-        byte[] imageBytes = thumbnails.thumbnailFor(filename);
+        byte[] imageBytes = thumbnails.thumbnailFor(video);
 
         BufferedImage image;
         try {

@@ -214,20 +214,38 @@ machine).
 GET  /api/videos                      list of videos in app.videos-dir
 GET  /thumbnail/{filename}            first frame as JPEG, cached, via ffmpeg
 GET  /sample/{filename}?x=X&y=Y       the RRGGBB at that pixel of the first frame
+GET  /preview/{filename}?p1Seed=X,Y&p2Seed=X,Y[&frame=N]  one frame's tips, as JSON
+POST /api/uploads  (multipart "file")  save a video for this session only -> 201 {filename, original, sizeBytes, uploadedAt}
+GET  /api/uploads                     this HTTP session's uploads, newest first
+GET  /api/results/{name}.csv          a finished job's CSV, only to the session that ran it
 POST /process/{filename}?targetColor=RRGGBB&threshold=N   -> 202 + jobId
      [&p1Seed=X,Y&p2Seed=X,Y&pinHold=..&start=..&end=..&...]  -> thumb-war run
 GET  /process/{jobId}/status          job status; 404 for an unknown id
-GET  /videos/**, /results/**          static
+GET  /videos/**                       static (sample videos only)
 ```
 
 Both seeds (hand clicks, source pixels) make `POST /process` a thumb-war run;
 `web/ThumbWarQuery` parses and checks them and the guide 3.3 options before a
 job is created, then `JobRunner` adds the `--seed` flags. No seeds = the old
-single-target run. Still to be built: `GET /preview/{filename}`, which shells
-out to the jar's `--preview-frame` mode.
+single-target run. `GET /preview/{filename}?p1Seed&p2Seed[&frame]` (`PreviewController`,
+`PreviewService`) shells out to the jar's `--preview-frame` mode and returns its
+JSON: 200 tips, 400 bad request, 422 the jar's `{frame, error}`, 500 jar failure.
+
+**Uploads and results are per session, with no database.** `storage/SessionStorage`
+gives each browser session (the JSESSIONID cookie) a folder,
+`<app.sessions-dir>/<random uuid>/{videos,results,thumbnails}`. Every endpoint
+that takes a filename resolves it through `SessionStorage.require/find`: the
+session's own upload first, then a sample video from `app.videos-dir`, else
+"Unknown video". Job CSVs always go into the session's `results/` and are served
+by `ResultsController`, never statically, so another session gets a 404. Limits:
+5 videos and 2 GB per session, 1 GB per file. The folder is deleted when the
+session ends (`SessionCleanupListener`, `server.servlet.session.timeout=30m`),
+but not while a job or preview holds it (`acquire`/`release`); on startup every
+leftover folder is wiped, and an hourly sweep removes anything idle for 2 hours.
+Only UUID-named folders are ever deleted.
 
 Config is `AppProperties` (`@ConfigurationProperties(prefix="app")`):
-`videos-dir`, `jar-path`, `results-dir`, `thumbnail-cache-dir`, `logs-dir`,
+`videos-dir`, `jar-path`, `sessions-dir`, `thumbnail-cache-dir`, `logs-dir`,
 `ffmpeg-path`. Relative paths resolve against the launch directory, which is
 `server/` under `mvn spring-boot:run`.
 
@@ -350,6 +368,30 @@ cannot tell thumbs stacked one on another from thumbs side by side at the same
 height, and that let a ten-second stalemate report a winner. `ThumbWarReferee`
 now tests horizontal closeness and vertical separation separately. See
 `guide.md` 2.7.
+
+**A pinned thumb stays pinned until it comes back up.** `HandSplitFollower`
+used to drop a cover whenever, for one frame, too few of the other hand's
+pixels sat above the pinned tip; each such frame ended the pin and restarted
+the referee's 3 s count (p2_win had 13 separate pins, the longest 1.8 s). The
+cover is now sticky: it holds while the pinned thumb is still lowered
+(released above 80% of its raised height). p2_win: 9 pins, longest 2.46 s.
+Verdicts on the five clips available were unchanged, but stalemate's longest
+false pin grew from 0.83 s to 1.90 s, so watch that margin.
+
+**The referee has a pin grace, switched off.** `Config.withPinGrace(s)` lets a
+pin that breaks for at most `s` resume with its count. At 0.3 s it made
+stalemate a false P1 win (its false pins are one or two frames apart, as long
+as real blips) and fixed nothing the sticky cover had not, so
+`ThumbWarApp.PIN_GRACE_SECONDS` is 0. Change it only with the scoreboard.
+
+**A clip that ends mid-pin is a win.** `ThumbWarApp` writes each CSV row one
+frame late and calls `ThumbWarReferee.finish(lastSeconds)` after the last
+frame. If the last PINNING frame is within `END_GRACE_SECONDS` (0.5 s) of the
+end and only the pinner has led since, the pinner wins on the last row, even
+short of the 3 s count. In the CSV that is a WINS state on the final row only
+(a full-count win puts WINS on every row from the win on), and stdout says
+"still pinning when the video ended". The grace covers the tracker re-finding
+a pinned thumb for a frame or two, which the referee reports as LEADING.
 
 **`ThumbWarReferee` is terminal on the first win**, so a clip containing
 several games can only ever report game one. `full_tw_tests.MP4` is such a

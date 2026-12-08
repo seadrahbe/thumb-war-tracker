@@ -51,6 +51,21 @@ public class ThumbWarApp {
      */
     static final double MAX_DECODE_SCALE = 0.7;
 
+    /**
+     * The referee's pin grace (ThumbWarReferee.Config.withPinGrace): how long
+     * a pin may break and resume with its count intact. Off.
+     *
+     * <p>Measured on the recorded clips with the hand tracker's sticky cover
+     * in place: a 0.3 s grace turned stalemate.MOV into a false P1 win at
+     * 6.39 s, because its many short false pins are separated by one- or
+     * two-frame breaks, the same length as a real pin's blips, and the grace
+     * chained them into one count. It changed no other verdict, and once the
+     * cover is sticky, p2_win's remaining breaks are real changes of who is
+     * on top, which the grace should not bridge. Raise it only together with
+     * the clip scoreboard (FootageVerdictTests).
+     */
+    static final double PIN_GRACE_SECONDS = 0;
+
     public static void main(String[] args) {
         ThumbWarOptions options;
         try {
@@ -80,9 +95,9 @@ public class ThumbWarApp {
 
     private static void runWholeClip(ThumbWarOptions options, FrameExtractor extractor) throws Exception {
         ThumbWarReferee.Config refereeConfig = refereeConfig(options, extractor.nativeWidth());
-        System.err.printf("Referee: pinHold=%.2fs leadMargin=%.0fpx; pins are judged from the "
-                        + "hands (guide.md 2.8).%n",
-                refereeConfig.pinHoldSeconds(), refereeConfig.leadMargin());
+        System.err.printf("Referee: pinHold=%.2fs leadMargin=%.0fpx pinGrace=%.2fs; pins are judged "
+                        + "from the hands (guide.md 2.8).%n",
+                refereeConfig.pinHoldSeconds(), refereeConfig.leadMargin(), refereeConfig.pinGraceSeconds());
 
         ThumbWarReferee referee = new ThumbWarReferee(refereeConfig);
         HandSplitFollower follower = newFollower(extractor);
@@ -92,6 +107,9 @@ public class ThumbWarApp {
         Double wonAt = null;
         try (MultiCentroidCsvWriter csv = new MultiCentroidCsvWriter(Path.of(options.outputCsv()), true)) {
             boolean started = false;
+            // Each row is written one frame late, so the last frame's state can
+            // still change when the referee is told the clip has ended.
+            FrameTips pending = null;
             for (VideoFrame frame : new FrameRange(extractor, options.start(), options.end())) {
                 if (frame == null || frame.image() == null) continue;   // no timestamp to write against
                 if (!started) {
@@ -99,24 +117,42 @@ public class ThumbWarApp {
                     started = true;
                 }
                 FrameTips tips = toSource(follower.update(frame.image(), frame.seconds()), extractor);
+                if (pending != null) {
+                    csv.write(pending, last);
+                }
                 last = referee.judge(tips);
-                if (wonAt == null && (last == GameState.P1_WINS || last == GameState.P2_WINS)) {
+                if (wonAt == null && isWin(last)) {
                     wonAt = tips.seconds();
                 }
                 if (!tips.p1().isMissing() && !tips.p2().isMissing()) bothSeen++;
-                csv.write(tips, last);
+                pending = tips;
                 rows++;
+            }
+            if (pending != null) {
+                // A clip that ends mid-pin gives the pinner the win on its last frame.
+                last = referee.finish(pending.seconds());
+                if (wonAt == null && isWin(last)) {
+                    wonAt = pending.seconds();
+                }
+                csv.write(pending, last);
             }
         }
 
-        System.out.printf("Done: %d frames, both tips shown on %d. Saved %s%n",
+        System.out.printf("Done: %d frames, both thumb tips shown on %d. Saved %s%n",
                 rows, bothSeen, options.outputCsv());
-        if (wonAt != null) {
+        if (wonAt != null && referee.endedMidPin()) {
+            System.out.printf("%s wins: still pinning when the video ended at %.2fs.%n",
+                    last == GameState.P1_WINS ? "P1" : "P2", wonAt);
+        } else if (wonAt != null) {
             System.out.printf("%s wins at %.2fs.%n",
                     last == GameState.P1_WINS ? "P1" : "P2", wonAt);
         } else {
             System.out.println("No winner.");
         }
+    }
+
+    private static boolean isWin(GameState state) {
+        return state == GameState.P1_WINS || state == GameState.P2_WINS;
     }
 
     // ---------------------------------------------------------- preview mode
@@ -165,7 +201,8 @@ public class ThumbWarApp {
      * The referee's settings. Pins come only from the tracker reporting a
      * thumb as covered, so there is no pin line. {@code --pin-hold} and
      * {@code --lead-margin} are honoured; the lead margin otherwise scales with
-     * the frame (a tenth of an eighth of its width).
+     * the frame (a tenth of an eighth of its width). The pin grace is
+     * {@link #PIN_GRACE_SECONDS}; see there for why it is off.
      */
     static ThumbWarReferee.Config refereeConfig(ThumbWarOptions options, int sourceWidth) {
         double unit = sourceWidth * 0.125;
@@ -176,7 +213,8 @@ public class ThumbWarApp {
                 given.pinHold() != null ? given.pinHold() : ThumbWarReferee.DEFAULT_PIN_HOLD,
                 given.leadMargin() != null ? given.leadMargin() : Math.max(2, 0.10 * unit),
                 ThumbWarReferee.DEFAULT_MISSING_TOLERANCE)
-                .pinningOnlyWhenCovered();
+                .pinningOnlyWhenCovered()
+                .withPinGrace(PIN_GRACE_SECONDS);
     }
 
     /** Says which accepted flags this tracker does not use. */

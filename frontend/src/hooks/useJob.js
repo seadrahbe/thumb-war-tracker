@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { startJob, fetchJobStatus } from '../api.js';
 
 /** How often to ask the server for job status. */
 const POLL_INTERVAL_MS = 1000;
@@ -28,12 +29,12 @@ export function useJob(filename) {
   const [elapsed, setElapsed] = useState(0);
   const startedAt = useRef(null);
 
-  /** Step 4: submit the job with the settings currently on screen. */
+  /**
+   * Step 4: submit the job. options carries the seeds and referee settings;
+   * see startJob in api.js.
+   */
   const submit = useCallback(
-    
-    async (targetColor, threshold) => {
-      const id = await startJob(filename, targetColor, threshold, options);
-      
+    async (options) => {
       setSubmitting(true);
       setError(null);
       setResultUrl(null);
@@ -41,7 +42,7 @@ export function useJob(filename) {
       setElapsed(0);
 
       try {
-        const id = await startJob(filename, targetColor, threshold);
+        const id = await startJob(filename, options);
         startedAt.current = Date.now();
         setJobId(id);
         // The server has accepted the work (202) but not finished it.

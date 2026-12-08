@@ -16,12 +16,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * into a Path, so nothing downstream handles raw strings.
  *
  * <p>jarPath is the exception, and it has to be a String. See jarFile() below.
+ *
+ * <p>videosDir is the shared library of sample videos. Uploads and results
+ * are private to a browser session and live under sessionsDir; see
+ * SessionStorage.
  */
 @ConfigurationProperties(prefix = "app")
 public record AppProperties(
         Path videosDir,
         String jarPath,
-        Path resultsDir,
+        Path sessionsDir,
         Path thumbnailCacheDir,
         Path logsDir,
         String ffmpegPath) {
@@ -43,16 +47,6 @@ public record AppProperties(
 
     public Path thumbnailFile(String filename) {
         return thumbnailCacheDir.resolve(filename + ".jpg").toAbsolutePath().normalize();
-    }
-
-    /** Where the processor should write this video's CSV. */
-    public Path resultFile(String filename) {
-        return resultsDir.resolve(filename + ".csv").toAbsolutePath().normalize();
-    }
-
-    /** The public URL of that CSV, which is what a finished job reports. */
-    public String resultUrl(String filename) {
-        return "/results/" + filename + ".csv";
     }
 
     public Path jobLogFile(String jobId) {

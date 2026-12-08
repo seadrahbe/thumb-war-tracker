@@ -7,7 +7,8 @@ package io.github.jaronie.centroidFinder.game;
  * uses frame timestamps, never frame counts, so behavior is the same at any
  * FPS and any --scale. y grows downward, so the leading thumb has the smaller y.
  *
- * <p>Stateful: one instance per run.
+ * <p>Stateful: one instance per run. Call {@link #finish} after the last frame,
+ * so a clip that ends mid-pin is still decided.
  */
 public final class ThumbWarReferee implements GameReferee {
 
@@ -23,18 +24,28 @@ public final class ThumbWarReferee implements GameReferee {
      *                         falls below half of this, so a near-tie cannot flicker
      * @param missingTolerance how long a missing tip reuses its last position;
      *                         past that, the state freezes
+     * @param pinGraceSeconds  how long a pin may break and still resume with its
+     *                         count intact, when the same player pins again;
+     *                         0 (the default) restarts the count on any break
      */
     public record Config(double pinLine, double pinDistance, double pinHoldSeconds,
-                         double leadMargin, double missingTolerance, boolean pinOnlyWhenCovered) {
+                         double leadMargin, double missingTolerance, boolean pinOnlyWhenCovered,
+                         double pinGraceSeconds) {
         public Config {
-            if (pinDistance < 0 || pinHoldSeconds < 0 || leadMargin <= 0 || missingTolerance < 0) {
+            if (pinDistance < 0 || pinHoldSeconds < 0 || leadMargin <= 0 || missingTolerance < 0
+                    || pinGraceSeconds < 0) {
                 throw new IllegalArgumentException("Invalid referee config: " + this);
             }
         }
 
         public Config(double pinLine, double pinDistance, double pinHoldSeconds,
                       double leadMargin, double missingTolerance) {
-            this(pinLine, pinDistance, pinHoldSeconds, leadMargin, missingTolerance, false);
+            this(pinLine, pinDistance, pinHoldSeconds, leadMargin, missingTolerance, false, 0);
+        }
+
+        public Config(double pinLine, double pinDistance, double pinHoldSeconds,
+                      double leadMargin, double missingTolerance, boolean pinOnlyWhenCovered) {
+            this(pinLine, pinDistance, pinHoldSeconds, leadMargin, missingTolerance, pinOnlyWhenCovered, 0);
         }
 
         /**
@@ -44,7 +55,20 @@ public final class ThumbWarReferee implements GameReferee {
          * other is then a lead, never a pin, however long it lasts.
          */
         public Config pinningOnlyWhenCovered() {
-            return new Config(pinLine, pinDistance, pinHoldSeconds, leadMargin, missingTolerance, true);
+            return new Config(pinLine, pinDistance, pinHoldSeconds, leadMargin, missingTolerance, true,
+                    pinGraceSeconds);
+        }
+
+        /**
+         * The same settings, but a pin that breaks for at most {@code seconds}
+         * and is then resumed by the same player keeps its count. The frames
+         * in between are still reported as they are (usually LEADING); only
+         * the clock is kept. For a tracker that briefly loses a pin it should
+         * not have.
+         */
+        public Config withPinGrace(double seconds) {
+            return new Config(pinLine, pinDistance, pinHoldSeconds, leadMargin, missingTolerance,
+                    pinOnlyWhenCovered, seconds);
         }
         double leadRelease() { return leadMargin / 2; }
     }
@@ -54,6 +78,15 @@ public final class ThumbWarReferee implements GameReferee {
 
     /** How long a missing tip reuses its last position before the state freezes. */
     public static final double DEFAULT_MISSING_TOLERANCE = 0.25;
+
+    /**
+     * How recent the last PINNING frame may be for a clip that ends mid-pin
+     * to count as a win; see {@link #finish}. It covers the tracker briefly
+     * re-finding a pinned thumb for a frame or two, during which the pinner is
+     * reported as merely leading.
+     */
+    public static final double END_GRACE_SECONDS = 0.5;
+
 
     private enum Side { NONE, P1, P2 }
 
@@ -92,6 +125,16 @@ public final class ThumbWarReferee implements GameReferee {
     private double freezeStart = Double.NaN;
     private GameState current = GameState.NEUTRAL;
 
+    /** The last broken pin, kept for the grace: who, when its count began, when it broke. */
+    private Side brokenPinner = Side.NONE;
+    private double brokenPinStart;
+    private double brokenAt = Double.NaN;
+
+    /** The side whose pin is still unbroken, and when it was last PINNING. */
+    private Side lastPinner = Side.NONE;
+    private double lastPinAt = Double.NaN;
+    private boolean endedMidPin;
+
     public ThumbWarReferee(Config cfg) {
         if (cfg == null) throw new NullPointerException("Config is required.");
         this.cfg = cfg;
@@ -99,6 +142,53 @@ public final class ThumbWarReferee implements GameReferee {
 
     @Override
     public GameState judge(FrameTips tips) {
+        GameState state = judgeFrame(tips);
+        trackPin(state, tips.seconds());
+        return state;
+    }
+
+    /**
+     * Ends the game at the last frame of the clip. If no one has won yet but a
+     * pin is still in progress, the pinner wins: the clip ran out before the
+     * count did. "In progress" means the last PINNING frame was within
+     * {@link #END_GRACE_SECONDS} of the end and only the pinner has led since.
+     *
+     * <p>Call once, after the last {@link #judge}; the returned state is the
+     * last frame's.
+     *
+     * @param endSeconds the last frame's timestamp
+     */
+    public GameState finish(double endSeconds) {
+        if (winner != Side.NONE) return current;
+        if (lastPinner != Side.NONE && endSeconds - lastPinAt <= END_GRACE_SECONDS) {
+            winner = lastPinner;
+            endedMidPin = true;
+            current = stateNow();
+        }
+        return current;
+    }
+
+    /** Whether the win came from {@link #finish}, not from a full pin count. */
+    public boolean endedMidPin() {
+        return endedMidPin;
+    }
+
+    /**
+     * Follows the pin for {@link #finish}. A pin stays "in progress" through
+     * the pinner's own LEADING frames, and ends on anything else: the other
+     * side leading or pinning, or neutral.
+     */
+    private void trackPin(GameState state, double t) {
+        switch (state) {
+            case P1_PINNING -> { lastPinner = Side.P1; lastPinAt = t; }
+            case P2_PINNING -> { lastPinner = Side.P2; lastPinAt = t; }
+            case P1_LEADING -> { if (lastPinner != Side.P1) lastPinner = Side.NONE; }
+            case P2_LEADING -> { if (lastPinner != Side.P2) lastPinner = Side.NONE; }
+            default -> lastPinner = Side.NONE;
+        }
+    }
+
+    private GameState judgeFrame(FrameTips tips) {
         if (winner != Side.NONE) return current; // terminal
 
         double t = tips.seconds();
@@ -186,8 +276,7 @@ public final class ThumbWarReferee implements GameReferee {
         thaw(t);
         lead = side;                       // it is demonstrably on top
         if (pinner != side) {
-            pinner = side;
-            pinStart = t;
+            startPin(side, t);
         }
         if (t - pinStart >= cfg.pinHoldSeconds()) {
             winner = pinner;
@@ -228,7 +317,7 @@ public final class ThumbWarReferee implements GameReferee {
         if (cfg.pinOnlyWhenCovered()) {
             // Both thumbs are showing, so neither is pressed down: any pin is
             // over, and none starts from the shape of the two tips alone.
-            pinner = Side.NONE;
+            breakPin(t);
             return current = stateNow();
         }
 
@@ -249,17 +338,37 @@ public final class ThumbWarReferee implements GameReferee {
         boolean holdShape = below && sideBySide && (stillStacked || collapsed);
 
         if (pinner != Side.NONE && (!holdShape || lead != pinner)) {
-            pinner = Side.NONE; // pin broken, timer resets
+            breakPin(t); // pin broken; the count restarts unless it resumes within the grace
         }
         if (pinner == Side.NONE && lead != Side.NONE && pinShape) {
-            pinner = lead;
-            pinStart = t;
+            startPin(lead, t);
         }
         if (pinner != Side.NONE && t - pinStart >= cfg.pinHoldSeconds()) {
             winner = pinner;
         }
 
         return current = stateNow();
+    }
+
+    /** Ends the current pin, remembering it in case it resumes within the grace. */
+    private void breakPin(double t) {
+        if (pinner == Side.NONE) return;
+        brokenPinner = pinner;
+        brokenPinStart = pinStart;
+        brokenAt = t;
+        pinner = Side.NONE;
+    }
+
+    /**
+     * Starts a pin. If the same player's pin broke no more than the grace ago,
+     * this is that pin resuming, and its count carries on from where it began.
+     */
+    private void startPin(Side side, double t) {
+        boolean resumes = cfg.pinGraceSeconds() > 0 && side == brokenPinner
+                && t - brokenAt <= cfg.pinGraceSeconds();
+        pinner = side;
+        pinStart = resumes ? brokenPinStart : t;
+        brokenPinner = Side.NONE;
     }
 
     /** Opens at leadMargin, holds until the gap drops below leadRelease. */
